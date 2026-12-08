@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="author_string">Di %1$s</string>
+    <string name="section_gallery">Galleria</string>
+    <string name="section_videos">Video</string>
+    <string name="section_documents">Documenti</string>
+
+    <string-array name="class_level_strings">
+        <item>Scuola elementare</item>
+        <item>Scuola media</item>
+        <item>Scuola superiore</item>
+        <item>Università</item>
+        <item>Altro</item>
+    </string-array>
+
+    <string-array name="subject_strings">
+        <item>Letteratura italiana</item>
+        <item>Grammatica italiana</item>
+        <item>Matematica</item>
+        <item>Informatica</item>
+        <item>Grammatica inglese</item>
+        <item>Letteratura inglese</item>
+        <item>Storia</item>
+        <item>Geografia</item>
+        <item>Chimica</item>
+        <item>Fisica</item>
+        <item>Scienze</item>
+        <item>Biologia</item>
+        <item>Economia</item>
+        <item>Diritto</item>
+        <item>Arte</item>
+        <item>Musica</item>
+        <item>Filosofia</item>
+        <item>Educazione fisica</item>
+        <item>Altro</item>
+    </string-array>
+    <string name="activity_read">Leggi un appunto</string>
+    <string name="settings_connection_section">Impostazioni di connessione</string>
+    <string name="settings_connection_server">Indirizzo del server e URL dell\'API</string>
+    <string name="title_activity_settings">Impostazioni</string>
+    <string name="activity_gallery">Galleria</string>
+    <string name="activity_video">Video</string>
+    <string name="allow_storage_title">Salvataggio documenti</string>
+    <string name="allow_storage_desc">Tutti i documenti che apri in CnouLeg sono conservati nella cartella Download. Abbiamo bisogno del tuo permesso per salvare file lì.</string>
+    <string name="section_documents_hint">I documenti aperti saranno salvati nella cartella Download.</string>
+    <string name="rate_note">Valuta questo appunto</string>
+    <string name="rate_note_hint">Le valutazioni rimarranno anonime.</string>
+    <string name="section_comments">Commenti</string>
+    <string name="comment_hint">Scrivi un commento…</string>
+    <string name="replying_to">Stai rispondendo a %1$s</string>
+    <string name="posted_on">Pubblicato il %1$s</string>
+    <string name="comment_reply">Rispondi</string>
+    <string name="comment_load_replies">Carica risposte</string>
+    <string name="section_search">Appunti</string>
+    <string name="section_profile">Profilo</string>
+    <string name="profile_teacher">Docente</string>
+    <string name="profile_teaches">Insegna %1$s presso %2$s</string>
+    <string name="profile_teaches_alt">Insegna presso %1$s</string>
+    <string name="profile_student">Studente</string>
+    <string name="profile_studies">Studia %1$s presso %2$s</string>
+    <string name="profile_studies_alt">Studia presso %1$s</string>
+    <string name="profile_birthday">Nato il %1$s</string>
+    <string name="profile_bio">Bio</string>
+    <string name="profile_info">Informazioni personali</string>
+    <string name="actvity_registration">Registrati</string>
+    <string name="activity_login">Accedi</string>
+    <string name="login_title">Bentornato su CnouLeg!</string>
+    <string name="login_subtitle">Inserisci le tue credenziali per continuare.</string>
+    <string name="form_next">Avanti</string>
+    <string name="form_end">Fine</string>
+    <string name="account_guest_name">Ospite</string>
+    <string name="account_not_logged_in">Non hai ancora fatto l\'accesso</string>
+    <string name="account_login_pros_0">Effettua l\'accesso per:</string>
+    <string name="account_login_pros_1">Pubblicare appunti</string>
+    <string name="account_login_pros_2">Scrivere commenti</string>
+    <string name="account_login_pros_3">Valutare appunti e commenti</string>
+    <string name="register_0_title">Iniziamo dalle basi</string>
+    <string name="register_0_subtitle">Email, password, e un nome con cui sarai riconosciuto dagli altri.</string>
+    <string name="register_1_title">Un po\' su di te</string>
+    <string name="register_1_subtitle">Non diremo niente a nessuno, volevamo solo mettere qualcosa qui.</string>
+    <string name="register_2_title">Tutto pronto!</string>
+    <string name="register_2_subtitle">Puoi aggiungere informazioni su di te e cosa studi nella sezione Profilo.</string>
+    <string name="form_email">Email</string>
+    <string name="form_password">Password</string>
+    <string name="form_username">Nome utente</string>
+    <string name="form_birth_date">Data di nascita</string>
+    <string name="form_gender">Genere</string>
+    <string name="error_email_empty">Inserisci un indirizzo email.</string>
+    <string name="error_email_invalid">Inserisci un indirizzo email valido.</string>
+    <string name="error_username_empty">Inserisci un nome utente.</string>
+    <string name="error_password_empty">Inserisci una password.</string>
+    <string name="error_email_already_exists">Questa mail è stata già registrata.</string>
+    <string name="error_birthdate_empty">Inserisci la tua data di nasita.</string>
+    <string name="error_gender_empty">Inserisci il tuo genere.</string>
+
+    <string-array name="genders">
+        <item>Maschio</item>
+        <item>Femmina</item>
+        <item>Preferisco non specificare</item>
+    </string-array>
+    <string name="settings_profile_section">Profilo</string>
+    <string name="settings_profile_logout_title">Esci</string>
+    <string name="settings_profile_logout_desc">Elimina il JWT salvato ed esci dall\'account.</string>
+    <string name="bio_not_set">Nessuna descrizione impostata</string>
+    <string name="activity_edit_profile_details">Profilo</string>
+    <string name="action_edit_profile_details">Modifica profilo</string>
+    <string name="menu_choose_image">Scegli immagine</string>
+    <string name="menu_remove_image">Rimuovi immagine</string>
+
+    <string-array name="roles">
+        <item>Studente</item>
+        <item>Docente</item>
+        <item>Altro</item>
+    </string-array>
+    <string name="activity_note_editor">Scrivi un appunto</string>
+    <string name="tooltip_header">Inserisci titolo</string>
+    <string name="tooltip_bold">Grassetto</string>
+    <string name="tooltip_italic">Corsivo</string>
+    <string name="tooltip_strikethrough">Barrato</string>
+    <string name="tooltip_unordered_list">Elenco puntato</string>
+    <string name="tooltip_ordered_list">Elenco numerato</string>
+    <string name="tooltip_image">Inserisci immagine</string>
+    <string name="tooltip_link">Inserisci link</string>
+    <string name="tooltip_quotation">Blocco citazione</string>
+    <string name="tooltip_monospace">Caratteri a larghezza fissa/codice inline</string>
+    <string name="tooltip_code_block">Blocco di codice</string>
+    <string name="tooltip_table">Inserisci tabella</string>
+    <string name="tooltip_horizontal_rule">Inserisci barra orizzontale</string>
+    <string name="tooltip_latex">Inserisci blocco LaTeX (equazione)</string>
+    <string name="table_header">Colonna %1$d</string>
+    <string name="table_content">Contenuto</string>
+    <string name="action_add">Aggiungi</string>
+    <string name="format_title_1">Titolo 1</string>
+    <string name="format_title_2">Titolo 2</string>
+    <string name="format_title_3">Titolo 3</string>
+    <string name="format_title_4">Titolo 4</string>
+    <string name="format_title_5">Titolo 5</string>
+    <string name="format_title_6">Titolo 6</string>
+    <string name="action_already_have_an_account">Hai già un account?</string>
+    <string name="dialog_url">URL</string>
+    <string name="dialog_showed_text">Testo visualizzato</string>
+    <string name="action_dont_have_an_account">Non hai un account?</string>
+    <string name="dialog_language">Linguaggio</string>
+    <string name="dialog_language_helper">Seleziona un linguaggio per l\'evidenziazione della sintassi. Se il linguaggio non è presente tra i proposti, seleziona Plaintext.</string>
+    <string name="dialog_image_link">Link all\'immagine</string>
+    <string name="dialog_image_alt_text">Testo alternativo</string>
+    <string name="dialog_image_alt_text_helper">Testo che sarà visualizzato se non sarà possibile caricare l\'immagine.</string>
+    <string name="label_rows">Righe</string>
+    <string name="label_columns">Colonne</string>
+    <string name="error_generic_server">Impossibile raggiungere il server.</string>
+    <string name="error_authentication_error">Errore di autenticazione.</string>
+    <string name="error_no_user_found_with_email">Non esiste un utente con questa mail.</string>
+    <string name="error_wrong_password">Password errata.</string>
+    <string name="action_insert">Inserisci</string>
+    <string name="action_insert_image">Inserisci immagine</string>
+    <string name="action_cancel">Annulla</string>
+    <string name="action_insert_link">Inserisci link</string>
+    <string name="action_insert_code_block">Inserisci blocco di codice</string>
+    <string name="action_insert_table">Inserisci tabella</string>
+    <string name="error_unrecognized_token">Il server non ha riconosciuto il JWT.</string>
+    <string name="logout_successful">Logout effettuato</string>
+    <string name="form_role">Ruolo</string>
+    <string name="form_school">Scuola</string>
+    <string name="form_study_field">Campo di studi</string>
+    <string name="form_save">Salva</string>
+    <string name="editor_title">Titolo</string>
+    <string name="editor_description">Descrizione</string>
+    <string name="editor_class_level">Livello</string>
+    <string name="editor_subject">Materia</string>
+    <string name="editor_tags">Tag (max. 5)</string>
+    <string name="editor_markdown">Markdown</string>
+    <string name="editor_preview">Anteprima</string>
+    <string name="editor_max_10_elements">Massimo 10 elementi</string>
+    <string name="editor_max_5_elements">Massimo 5 elementi</string>
+    <string name="hint_log_in">Effettua l\'accesso per commentare.</string>
+    <string name="action_editor_done">Nascondi questa barra</string>
+    <string name="error_empty_title">Inserisci un titolo.</string>
+    <string name="error_empty_desc">Inserisci una descrizione.</string>
+    <string name="error_empty_subject">Scegli una materia.</string>
+    <string name="error_empty_class_level">Scegli un livello.</string>
+    <string name="error_empty_markdown">Inserisci un corpo.</string>
+    <string name="error_markdown_too_short">Allunga un po\' il brodo…</string>
+    <string name="label_login_to_rate">Accedi per valutare.</string>
+    <string name="label_must_be_logged_in">Effettua l\'accesso per farlo.</string>
+    <string name="profile_notes">Appunti condivisi</string>
+    <string name="hint_search_bar">Cerca</string>
+    <string name="label_min_rating">Valutazione minima</string>
+
+    <plurals name="stars">
+        <item quantity="one">%d stella</item>
+        <item quantity="many">%d stelle</item>
+        <item quantity="other">%d stelle</item>
+    </plurals>
+    <string name="ratings_any">Qualsiasi</string>
+    <string name="dialog_search_filters">Filtri di ricerca</string>
+    <string name="dialog_apply">Applica</string>
+    <string name="menu_edit_note">Modifica appunto</string>
+    <string name="menu_delete_note">Elimina appunto</string>
+    <string name="edit_contents_info">Non è possibile modificare i contenuti allegati dopo aver pubblicato un appunto.</string>
+    <string name="activity_note_upload">Crea un appunto</string>
+    <string name="note_upload_scan" >Scansiona appunti scritti a mano</string>
+    <string name="note_upload_scan_desc">Scatta fotografie al tuo quaderno o alle tue note e convertile automaticamente in formato strutturato. Potrai fare ritocchi a mano nell\'editor in seguito.</string>
+    <string name="tooltip_mermaid">Diagramma Mermaid</string>
+    <string name="action_insert_mermaid">Inserisci diagramma Mermaid</string>
+    <string name="hint_mermaid_type">Tipo di diagramma</string>
+
+    <string name="diagram_flowchart">Diagramma di flusso</string>
+    <string name="diagram_sequence">Diagramma di sequenza</string>
+    <string name="diagram_class">Diagramma delle classi</string>
+    <string name="diagram_state">Diagramma di stato</string>
+    <string name="diagram_er">Diagramma ER</string>
+    <string name="diagram_mindmap">Mappa mentale</string>
+    <string name="diagram_gantt">Diagramma di Gantt</string>
+    <string name="diagram_pie">Grafico a torta</string>
+
+    <string name="callout_note">Nota</string>
+    <string name="callout_info">Info</string>
+    <string name="callout_todo">Da fare</string>
+    <string name="callout_abstract">Riassunto</string>
+    <string name="callout_tip">Suggerimento</string>
+    <string name="callout_important">Importante</string>
+    <string name="callout_success">Completato</string>
+    <string name="callout_question">Domanda</string>
+    <string name="callout_warning">Attenzione</string>
+    <string name="callout_failure">Fallito</string>
+    <string name="callout_danger">Pericolo</string>
+    <string name="callout_bug">Bug</string>
+    <string name="callout_example">Esempio</string>
+    <string name="callout_quote">Citazione</string>
+    <string name="note_upload_markdown">Carica un documento Markdown</string>
+    <string name="note_upload_markdown_desc">Carica e apri nell\'editor un file in formato .md scritto con un editor esterno.</string>
+    <string name="note_upload_editor">Apri l\'editor Markdown</string>
+    <string name="note_upload_editor_desc">Scrivi un nuovo appunto da zero nell\'editor Markdown integrato.</string>
+    <string name="note_upload_import">Importa altri documenti</string>
+    <string name="note_upload_import_desc">Carica e converti in automatico appunti in altri formati, come .docx, .rtf, .odt, .epub e .pdf.</string>
+    <string name="dialog_converting_document_desc">Conversione documento in corso…</string>
+    <string name="dialog_scanning_images_desc">Scansione delle immagini in corso…</string>
+    <string name="dialog_scanning_images">Conversione immagini</string>
+    <string name="dialog_converting_document">Importazione documenti</string>
+    <string name="error_markdown_export">Errore durante il salvataggio del file</string>
+    <string name="note_markdown_export_success">Documento salvato nella cartella Download.</string>
+    <string name="action_export_markdown">Scarica .md</string>
+    <string name="action_share">Condividi</string>
+    <string name="intent_share_note">Condividi nota</string>
+    <string name="error_invalid_url">Link non valido</string>
+    <string name="error_invalid_user">Questo utente non esiste.</string>
+    <string name="error_invalid_note">Questo appunto non esiste.</string>
+    <string name="intent_share_user">Condividi utente</string>
+    <string name="action_delete_account">Elimina profilo</string>
+    <string name="label_danger_zone">Danger zone</string>
+    <string name="action_delete_account_desc">L\'eliminazione del tuo profilo è definitiva. Verranno eliminati tutti i tuoi appunti, commenti pubblicati e valutazioni.</string>
+    <string name="dialog_delete_account_title">Sei sicuro di voler procedere?</string>
+    <string name="dialog_delete_account_desc">Questa azione è irreversibile. Tutti i dati associati al tuo account verranno eliminati.</string>
+    <string name="action_delete">Elimina</string>
+    <string name="action_take_picture">Scatta una foto</string>
+    <string name="error_denied_camera_permission">Permesso fotocamera non consentito</string>
+    <string name="error_denied_camera_permission_desc">Consenti l\'accesso per scattare foto agli appunti oppure seleziona le immagini dalla galleria usando il pulsante in basso..</string>
+    <string name="action_allow_camera">Consenti accesso alla fotocamera</string>
+    <string name="action_done">Fatto</string>
+    <string name="error_cant_open_camera">Impossibile avviare la fotocamera</string>
+    <string name="label_added_images">Aggiunte %1$d immagini</string>
+    <string name="error_picture_take_failed">Errore durante lo scatto</string>
+    <string name="action_done_image_count">Fatto (%1$d)</string>
+    <string name="label_image_count">%1$d / %2$d pagine</string>
+    <string name="error_image_processing">Errore durante l\'elaborazione delle immagini</string>
+    <string name="error_file_not_md">Seleziona un file con estensione .md</string>
+    <string name="error_cant_open_file">Impossibile aprire il file</string>
+    <string name="error_markdown_over_limits">Il file Markdown supera il limite di 512 KB</string>
+    <string name="action_logout">Logout</string>
+    <string name="dialog_logout_desc">Sei sicuro di voler uscire dal tuo account?</string>
+    <string name="dialog_logout_confirm">Esci</string>
+    <string name="label_current_password">Password attuale</string>
+    <string name="label_new_password">Nuova password</string>
+    <string name="label_new_email">Nuovo indirizzo email</string>
+    <string name="dialog_change_email_title">Cambia indirizzo email</string>
+    <string name="label_email_updated">Indirizzo email aggiornato</string>
+    <string name="dialog_change_password_title">Cambia password</string>
+    <string name="error_insert_current_password">Inserisci la password attuale</string>
+    <string name="error_password_match">La nuova password deve essere diversa da quella attuale</string>
+    <string name="label_password_updated">Password aggiornata</string>
+</resources>

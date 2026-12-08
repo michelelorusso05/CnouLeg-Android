@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <application
+        android:name=".App"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.CnouLeg"
+        tools:targetApi="tiramisu">
+        <activity
+            android:name=".ActivityViewProfileDetails"
+            android:exported="true"
+            android:label="@string/activity_edit_profile_details"
+            android:parentActivityName=".ActivityMain">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="https" />
+                <data android:host="cnouleg.web.app" />
+                <data android:pathPrefix="/user/" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".ActivityNoteEditor"
+            android:exported="false"
+            android:label="@string/activity_note_editor"
+            android:parentActivityName=".ActivityMain"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ActivityEditProfileDetails"
+            android:exported="false"
+            android:label="@string/activity_edit_profile_details"
+            android:parentActivityName=".ActivityMain"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ActivityLogin"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/activity_login"
+            android:parentActivityName=".ActivityMain"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ActivityRegistration"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/actvity_registration"
+            android:parentActivityName=".ActivityMain"
+            android:theme="@style/Theme.CnouLeg"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ActivityVideo"
+            android:exported="false"
+            android:label="@string/activity_video"
+            android:parentActivityName=".ActivityReader"
+            android:theme="@style/Theme.CnouLeg.Fullscreen" />
+        <activity
+            android:name=".ActivityGallery"
+            android:exported="false"
+            android:label="@string/activity_gallery"
+            android:parentActivityName=".ActivityReader"
+            android:theme="@style/Theme.CnouLeg.Fullscreen" />
+        <activity
+            android:name=".ActivitySettings"
+            android:exported="false"
+            android:label="@string/title_activity_settings"
+            android:parentActivityName=".ActivityMain" />
+        <activity
+            android:name=".ActivityMain"
+            android:exported="true"
+            android:theme="@style/Theme.CnouLeg.Starting"
+            android:windowSoftInputMode="adjustNothing">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".ActivityReader"
+            android:exported="true"
+            android:label="@string/activity_read"
+            android:parentActivityName=".ActivityMain"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="https" />
+                <data android:host="cnouleg.web.app" />
+                <data android:pathPrefix="/note/" />
+            </intent-filter>
+        </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/paths" />
+        </provider>
+
+        <activity
+            android:name=".ActivityNoteUploadSelection"
+            android:exported="false"
+            android:parentActivityName=".ActivityMain" />
+        <activity
+            android:name=".ActivityCropper"
+            android:exported="false" />
+        <activity
+            android:name=".ActivityCamera"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+    </application>
+
+</manifest>
