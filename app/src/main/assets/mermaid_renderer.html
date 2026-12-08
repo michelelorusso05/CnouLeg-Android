@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body, #container {
+      margin: 0;
+      padding: 0;
+      width: 900px;
+    }
+  </style>
+  <script src="mermaid.min.js"></script>
+</head>
+<body>
+<div id="container"></div>
+<script>
+  function sanitizeSvgForCanvas(svgEl) {
+    // Rimuove eventuali @import esterni negli stili SVG
+    svgEl.querySelectorAll('style').forEach(styleEl => {
+      if (styleEl.textContent) {
+        styleEl.textContent = styleEl.textContent.replace(/@import\s+[^;]+;/gi, '');
+      }
+    });
+
+    // Chromium sporca (taint) il canvas se l'SVG contiene <foreignObject>
+    svgEl.querySelectorAll('foreignObject').forEach(fo => {
+      const textContent = (fo.textContent || '').trim();
+      const x = parseFloat(fo.getAttribute('x') || '0');
+      const y = parseFloat(fo.getAttribute('y') || '0');
+      const w = parseFloat(fo.getAttribute('width') || '0');
+      const h = parseFloat(fo.getAttribute('height') || '0');
+
+      const svgText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      svgText.setAttribute('x', String(x + w / 2));
+      svgText.setAttribute('y', String(y + h / 2));
+      svgText.setAttribute('text-anchor', 'middle');
+      svgText.setAttribute('dominant-baseline', 'central');
+      svgText.setAttribute('font-family', 'sans-serif');
+      svgText.setAttribute('font-size', '14');
+      svgText.setAttribute('fill', 'currentColor');
+      svgText.textContent = textContent;
+
+      if (fo.parentNode) {
+        fo.parentNode.replaceChild(svgText, fo);
+      }
+    });
+  }
+
+  function svgToDataUrl(svgString) {
+    const utf8Bytes = new TextEncoder().encode(svgString);
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < utf8Bytes.length; i += chunkSize) {
+      binary += String.fromCharCode.apply(null, utf8Bytes.subarray(i, i + chunkSize));
+    }
+    return 'data:image/svg+xml;base64,' + btoa(binary);
+  }
+
+  function renderMermaid(id, b64Code, themeName, scale) {
+    try {
+      const bytes = Uint8Array.from(atob(b64Code), c => c.charCodeAt(0));
+      const code = new TextDecoder().decode(bytes);
+
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: themeName,
+        securityLevel: 'strict',
+        htmlLabels: false,
+        flowchart: { htmlLabels: false },
+        class: { htmlLabels: false },
+        state: { htmlLabels: false },
+        gantt: { useMaxWidth: false }
+      });
+
+      mermaid.render('svg_' + id, code).then(({ svg }) => {
+        const container = document.getElementById('container');
+        container.innerHTML = svg;
+        const svgEl = container.querySelector('svg');
+
+        const vb = svgEl.viewBox && svgEl.viewBox.baseVal;
+        const bbox = svgEl.getBBox();
+        const width = (vb && vb.width > 0) ? vb.width : Math.max(bbox.width + 24, 900);
+        const height = (vb && vb.height > 0) ? vb.height : (bbox.height + 24);
+
+        svgEl.style.maxWidth = 'none';
+        svgEl.setAttribute('width', width);
+        svgEl.setAttribute('height', height);
+        svgEl.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+
+        sanitizeSvgForCanvas(svgEl);
+
+        const svgData = new XMLSerializer().serializeToString(svgEl);
+        const dataUrl = svgToDataUrl(svgData);
+
+        const img = new Image();
+        img.onload = function () {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.ceil(width * scale);
+            canvas.height = Math.ceil(height * scale);
+            const ctx = canvas.getContext('2d');
+            ctx.scale(scale, scale);
+            ctx.drawImage(img, 0, 0, width, height);
+
+            const pngBase64 = canvas.toDataURL('image/png').split(',')[1];
+            AndroidBridge.onRendered(id, pngBase64);
+          } catch (err) {
+            AndroidBridge.onError(id, err.message || String(err));
+          }
+        };
+        img.onerror = function () {
+          AndroidBridge.onError(id, 'SVG to Image error');
+        };
+        img.src = dataUrl;
+      }).catch(err => {
+        AndroidBridge.onError(id, err.message || String(err));
+      });
+    } catch (e) {
+      AndroidBridge.onError(id, e.message || String(e));
+    }
+  }
+</script>
+</body>
+</html>
