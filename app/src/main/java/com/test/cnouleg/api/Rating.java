@@ -34,7 +34,7 @@ public class Rating {
     }
 
     public void setUserID(String userID) {
-        this.userID = this.userID;
+        this.userID = userID;
     }
 
     public float getRating() {

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <integer name="note_grid_span_count">2</integer>
+    <integer name="editor_split_orientation">0</integer>
+</resources>

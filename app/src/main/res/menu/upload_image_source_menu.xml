@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/takePhoto"
+        android:icon="@drawable/photo_camera_24px"
+        android:title="@string/action_take_picture" />
+    <item
+        android:id="@+id/pickFromGallery"
+        android:icon="@drawable/format_image_24px"
+        android:title="@string/pick_image_gallery" />
+</menu>

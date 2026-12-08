@@ -91,9 +91,7 @@
     <color name="md_theme_dark_errorContainer">#93000A</color>
     <color name="md_theme_dark_onError">#690005</color>
     <color name="md_theme_dark_onErrorContainer">#FFDAD6</color>
-    <color name="md_theme_dark_background">#1B1B1F</color>
     <color name="md_theme_dark_onBackground">#E4E1E6</color>
-    <color name="md_theme_dark_surface">#1B1B1F</color>
     <color name="md_theme_dark_onSurface">#E4E1E6</color>
     <color name="md_theme_dark_surfaceVariant">#46464F</color>
     <color name="md_theme_dark_onSurfaceVariant">#C7C5D0</color>
@@ -105,4 +103,20 @@
     <color name="md_theme_dark_surfaceTint">#BDC2FF</color>
     <color name="md_theme_dark_outlineVariant">#46464F</color>
     <color name="md_theme_dark_scrim">#000000</color>
+
+    <!-- Light Surface Containers -->
+    <color name="md_theme_light_surfaceContainerLowest">#FFFFFF</color>
+    <color name="md_theme_light_surfaceContainerLow">#F5F2F7</color>
+    <color name="md_theme_light_surfaceContainer">#EFEDF2</color>
+    <color name="md_theme_light_surfaceContainerHigh">#E9E7EC</color>
+    <color name="md_theme_light_surfaceContainerHighest">#E4E1E6</color>
+
+    <!-- Dark Surface (aggiornato a Tono 6) e Surface Containers -->
+    <color name="md_theme_dark_background">#131317</color>
+    <color name="md_theme_dark_surface">#131317</color>
+    <color name="md_theme_dark_surfaceContainerLowest">#0E0E12</color>
+    <color name="md_theme_dark_surfaceContainerLow">#1B1B1F</color>
+    <color name="md_theme_dark_surfaceContainer">#1F1F24</color>
+    <color name="md_theme_dark_surfaceContainerHigh">#2A292E</color>
+    <color name="md_theme_dark_surfaceContainerHighest">#353439</color>
 </resources>

@@ -34,7 +34,7 @@ public class ContentAdapter extends RecyclerView.Adapter<ContentAdapter.ViewHold
 
     private static class DownloadMetadataWrapper {
         DownloadMetadataWrapper() {
-            status = FragmentReader.STATUS_DOWNLOAD_NO_OP;
+            status = NoteReaderView.STATUS_DOWNLOAD_NO_OP;
             file = null;
             mime = null;
         }
@@ -150,7 +150,7 @@ public class ContentAdapter extends RecyclerView.Adapter<ContentAdapter.ViewHold
                 */
                 holder.preview.setImageResource(R.drawable.document_24px);
                 holder.clickableLayout.setOnClickListener((v) -> {
-                    contentStatus[position].status = FragmentReader.STATUS_DOWNLOAD_RUNNING;
+                    contentStatus[position].status = NoteReaderView.STATUS_DOWNLOAD_RUNNING;
                     notifyItemChanged(position, PAYLOAD);
                     onDownloadAction.accept(contents.get(position).getPath(),
                         (status, uri, mime) -> {
@@ -168,18 +168,18 @@ public class ContentAdapter extends RecyclerView.Adapter<ContentAdapter.ViewHold
             onBindViewHolder(holder, position);
         else if (payloads.contains(PAYLOAD)) {
             switch (contentStatus[position].status) {
-                case FragmentReader.STATUS_DOWNLOAD_RUNNING:
+                case NoteReaderView.STATUS_DOWNLOAD_RUNNING:
                     holder.preview.setImageAlpha(102);
                     holder.progressBar.setVisibility(View.VISIBLE);
                     break;
-                case FragmentReader.STATUS_DOWNLOAD_SUCCEDED:
+                case NoteReaderView.STATUS_DOWNLOAD_SUCCEDED:
                     holder.clickableLayout.setOnClickListener((v) -> {
                         Intent openFileIntent = new Intent(Intent.ACTION_VIEW);
                         openFileIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                         openFileIntent.setDataAndType(contentStatus[position].file, contentStatus[position].mime);
                         context.startActivity(openFileIntent);
                     });
-                case FragmentReader.STATUS_DOWNLOAD_NO_OP:
+                case NoteReaderView.STATUS_DOWNLOAD_NO_OP:
                 default:
                     holder.preview.setImageAlpha(255);
                     holder.progressBar.setVisibility(View.GONE);

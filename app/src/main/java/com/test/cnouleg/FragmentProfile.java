@@ -1,25 +1,21 @@
 package com.test.cnouleg;
 
-import android.app.Activity;
-import android.content.Intent;
 import android.os.Bundle;
-
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import androidx.fragment.app.Fragment;
-
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 
-import com.bumptech.glide.Glide;
-import com.bumptech.glide.load.engine.DiskCacheStrategy;
-import com.google.android.material.button.MaterialButton;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentActivity;
+import androidx.recyclerview.widget.ConcatAdapter;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.StaggeredGridLayoutManager;
+
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.floatingactionbutton.FloatingActionButton;
-import com.google.android.material.imageview.ShapeableImageView;
-import com.google.android.material.snackbar.Snackbar;
-import com.google.android.material.textview.MaterialTextView;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.test.cnouleg.api.NotesResults;
 import com.test.cnouleg.api.Profile;
 import com.test.cnouleg.api.ProfileResults;
 import com.test.cnouleg.utils.AccessTokenUtils;
@@ -27,223 +23,175 @@ import com.test.cnouleg.utils.SharedUtils;
 
 import java.io.IOException;
 import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class FragmentProfile extends Fragment {
     public static final String TAG = FragmentProfile.class.getSimpleName();
-    MaterialButton loginButton;
-    MaterialButton registrationButton;
-    MaterialButton editProfile;
 
-    View infoCard;
-    View loginControlsCard;
+    private FragmentActivity context;
+    private RecyclerView recyclerView;
+    private LinearProgressIndicator progressIndicator;
+    private ProfileHeaderAdapter headerAdapter;
+    private SearchAdapter searchAdapter;
 
-    MaterialTextView authorName, bio, birthdate, studyingAt, notesLabel;
-    ShapeableImageView authorProfilePic;
-    Profile loadedProfile;
-    String loadedProfileId;
+    private Profile loadedProfile;
+    private String loadedProfileId;
+    private final AtomicInteger loadGeneration = new AtomicInteger(0);
 
     public FragmentProfile() {}
 
     @Override
-    public void onCreate(Bundle savedInstanceState) {
+    public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-    }
+        context = requireActivity();
 
-    @Override
-    public View onCreateView(LayoutInflater inflater, ViewGroup container,
-                             Bundle savedInstanceState) {
-        // Inflate the layout for this fragment
-        View view = inflater.inflate(R.layout.fragment_account, container, false);
-
-        infoCard = view.findViewById(R.id.infoCard);
-        loginControlsCard = view.findViewById(R.id.accountFormsCard);
-
-        authorName = view.findViewById(R.id.card_author);
-        authorProfilePic = view.findViewById(R.id.profile_pic);
-
-        bio = view.findViewById(R.id.profile_bio);
-        birthdate = view.findViewById(R.id.profile_birthdate);
-        studyingAt = view.findViewById(R.id.profile_studying);
-
-        loginButton = view.findViewById(R.id.loginButton);
-        registrationButton = view.findViewById(R.id.registrationButton);
-
-        editProfile = view.findViewById(R.id.edit_profile_button);
-
-        notesLabel = view.findViewById(R.id.notesLabel);
-
-        loginButton.setOnClickListener((v) -> {
-            Intent i = new Intent(requireContext(), ActivityLogin.class);
-            i.addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY);
-            startActivity(i);
-        });
-
-        registrationButton.setOnClickListener((v) -> {
-            Intent i = new Intent(requireContext(), ActivityRegistration.class);
-            i.addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY);
-            startActivity(i);
-        });
-
-        if (savedInstanceState == null)
-            savedInstanceState = getArguments();
-
-        if (savedInstanceState != null) {
-            loadedProfile = SharedUtils.GetParcelable(savedInstanceState, "profile", Profile.class);
-            loadedProfileId = savedInstanceState.getString("profileID", null);
+        Bundle source = savedInstanceState != null ? savedInstanceState : getArguments();
+        if (source != null) {
+            loadedProfile = SharedUtils.GetParcelable(source, "profile", Profile.class);
+            loadedProfileId = source.getString("profileID", null);
         }
-
-        return view;
     }
 
     @Override
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
-        if (loadedProfile != null)
+        if (loadedProfile != null) {
             outState.putParcelable("profile", loadedProfile);
-
+        }
         outState.putString("profileID", loadedProfileId);
     }
 
     @Override
-    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
-        super.onViewCreated(view, savedInstanceState);
+    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
+                             @Nullable Bundle savedInstanceState) {
+        View view = inflater.inflate(R.layout.fragment_profile_wrapper, container, false);
+
+        recyclerView = view.findViewById(R.id.recyclerView);
+        recyclerView.setId(GetTag()); // Per liftOnScrollTargetViewId in ActivityMain
+        int spanCount = getResources().getInteger(R.integer.note_grid_span_count);
+        StaggeredGridLayoutManager layoutManager =
+                new StaggeredGridLayoutManager(spanCount, StaggeredGridLayoutManager.VERTICAL);
+        layoutManager.setGapStrategy(StaggeredGridLayoutManager.GAP_HANDLING_NONE);
+        recyclerView.setLayoutManager(layoutManager);
+
+        progressIndicator = view.findViewById(R.id.profileProgressIndicator);
+
+        headerAdapter = new ProfileHeaderAdapter();
+        headerAdapter.setOnLogoutListener(this::onUserLoggedOut);
+        searchAdapter = new SearchAdapter(context);
+
+        recyclerView.setAdapter(new ConcatAdapter(headerAdapter, searchAdapter));
+
+        return view;
     }
 
     @Override
     public void onStart() {
         super.onStart();
-
-        // Display mode, disable all edit options
-        if (loadedProfile != null || loadedProfileId != null) {
-            infoCard.setVisibility(View.VISIBLE);
-            loginControlsCard.setVisibility(View.GONE);
-            notesLabel.setVisibility(View.VISIBLE);
-
-            if (loadedProfile != null)
-                ApplyInfo(loadedProfile, false);
-            else
-                GetUserInfo(loadedProfileId);
-        }
-        else {
-            String token = AccessTokenUtils.GetAccessToken(requireContext());
-
-            if (token != null && !token.isEmpty()) {
-                infoCard.setVisibility(View.VISIBLE);
-                loginControlsCard.setVisibility(View.GONE);
-                notesLabel.setVisibility(View.VISIBLE);
-                GetUserInfo(AccessTokenUtils.GetMongoDBIDFromToken(token));
-            }
-            else {
-                infoCard.setVisibility(View.GONE);
-                loginControlsCard.setVisibility(View.VISIBLE);
-                notesLabel.setVisibility(View.GONE);
-                authorProfilePic.setImageResource(R.drawable.account_circle_24px);
-                authorName.setText(R.string.account_guest_name);
-            }
-        }
+        loadProfileAndNotes();
     }
 
-    private void GetUserInfo(String id) {
+    private void loadProfileAndNotes() {
+        final String targetId;
+        final boolean isSelf;
+
+        if (loadedProfile != null) {
+            targetId = loadedProfile.getId();
+            isSelf = false;
+            headerAdapter.setProfile(loadedProfile, false);
+        } else if (loadedProfileId != null) {
+            targetId = loadedProfileId;
+            isSelf = false;
+        } else {
+            String token = AccessTokenUtils.GetAccessToken(context);
+            if (token == null || token.isEmpty()) {
+                headerAdapter.showGuest();
+                searchAdapter.ClearNotes();
+                if (progressIndicator != null) progressIndicator.setVisibility(View.GONE);
+                return;
+            }
+            targetId = AccessTokenUtils.GetMongoDBIDFromToken(token);
+            isSelf = true;
+        }
+
+        searchAdapter.setAllowEdit(isSelf);
+
+        final int requestId = loadGeneration.incrementAndGet();
+        if (progressIndicator != null) {
+            progressIndicator.setVisibility(View.VISIBLE);
+        }
+
         new Thread(() -> {
             try {
-                URL url = new URL(SharedUtils.GetServer(requireContext()) + "/api/users/?include_id[]=" + id);
-                ProfileResults authorResults = StaticData.getMapper().readValue(url, ProfileResults.class);
+                String utf8 = StandardCharsets.UTF_8.name();
+                String encodedId = URLEncoder.encode(targetId, utf8);
+                String srv = SharedUtils.GetServer(context);
 
-                if (authorResults.getUsers().length == 0 || authorResults.getUsers()[0] == null)
-                    throw new IOException("Server didn't recognize the JWT token. Wrong API maybe?");
+                // 1. Recupera il profilo solo se non era già stato passato via Parcelable
+                Profile profileToUse = loadedProfile;
+                if (profileToUse == null) {
+                    ProfileResults userResults = StaticData.getMapper().readValue(
+                            new URL(srv + "/api/users/?include_id[]=" + encodedId),
+                            ProfileResults.class
+                    );
+                    if (userResults.getUsers().length == 0 || userResults.getUsers()[0] == null) {
+                        throw new IOException("Utente non trovato o token non valido");
+                    }
+                    profileToUse = userResults.getUsers()[0];
+                }
 
-                Profile profile = authorResults.getUsers()[0];
+                // 2. Recupera le note pubblicate dall'utente
+                NotesResults notesResults = StaticData.getMapper().readValue(
+                        new URL(srv + "/api/notes/?user_id=" + encodedId),
+                        NotesResults.class
+                );
 
-                Activity activity = getActivity();
-                if (activity == null) return;
+                HashMap<String, Profile> authorMapping = new HashMap<>(1);
+                authorMapping.put(profileToUse.getId(), profileToUse);
 
-                activity.runOnUiThread(() -> {
-                    ApplyInfo(profile, true);
+                final Profile finalProfile = profileToUse;
+                context.runOnUiThread(() -> {
+                    if (!isAdded() || requestId != loadGeneration.get()) return;
+
+                    if (progressIndicator != null) progressIndicator.setVisibility(View.GONE);
+                    headerAdapter.setProfile(finalProfile, isSelf);
+                    searchAdapter.ReplaceNotes(Arrays.asList(notesResults.getNotes()), authorMapping);
                 });
 
             } catch (IOException e) {
-                Activity activity = getActivity();
-                if (activity == null) return;
+                context.runOnUiThread(() -> {
+                    if (!isAdded() || requestId != loadGeneration.get()) return;
 
-                if (loadedProfileId != null) {
-                    activity.runOnUiThread(() -> {
-                        new MaterialAlertDialogBuilder(activity)
+                    if (progressIndicator != null) progressIndicator.setVisibility(View.GONE);
+
+                    if (loadedProfileId != null) {
+                        new MaterialAlertDialogBuilder(context)
                                 .setTitle("Errore")
                                 .setMessage("Si è verificato un errore.")
-                                .setPositiveButton(android.R.string.ok, (v, m) -> v.dismiss())
-                                .setOnDismissListener((v) -> activity.finish())
+                                .setPositiveButton(android.R.string.ok, (d, w) -> d.dismiss())
+                                .setOnDismissListener(d -> context.finish())
                                 .show();
-                    });
-                }
-                else {
-                    activity.runOnUiThread(() ->
-                           Snackbar.make(requireView(), R.string.error_generic_server, Snackbar.LENGTH_SHORT).show());
-                }
+                    }
+                });
             }
         }).start();
     }
-
-    private void ApplyInfo(Profile profile, boolean self) {
-        authorName.setText(profile.getUsername());
-
-        if (profile.getProfilePicURL() != null && !profile.getProfilePicURL().isEmpty()) {
-            Glide
-                    .with(requireContext())
-                    .load(SharedUtils.GetServer(requireContext()) + "/profile_pics/" + profile.getProfilePicURL())
-                    .skipMemoryCache(true)
-                    .diskCacheStrategy(DiskCacheStrategy.NONE)
-                    .placeholder(R.drawable.account_circle_24px)
-                    .into(authorProfilePic)
-            ;
+    private void onUserLoggedOut() {
+        loadGeneration.incrementAndGet();
+        if (progressIndicator != null) {
+            progressIndicator.setVisibility(View.GONE);
         }
-        else {
-            authorProfilePic.setImageResource(R.drawable.account_circle_24px);
-        }
+        headerAdapter.showGuest();
+        searchAdapter.setAllowEdit(false);
+        searchAdapter.ClearNotes();
+    }
 
-        if (profile.getBio() == null || profile.getBio().isEmpty())
-            bio.setText(R.string.bio_not_set);
-        else
-            bio.setText(profile.getBio());
 
-        birthdate.setText(requireContext().getString(R.string.profile_birthday, SharedUtils.FormatDateLocale(requireContext(), profile.getBirthdate())));
-
-        if (profile.getRole() == null || profile.getRole().isEmpty() || "other".equals(profile.getRole())) {
-            studyingAt.setVisibility(View.GONE);
-        }
-        else {
-            studyingAt.setVisibility(View.VISIBLE);
-            if ("student".equals(profile.getRole())) {
-                if (profile.getSchool() != null && !profile.getSchool().isEmpty()) {
-                    if (profile.getSubject() != null && !profile.getSubject().isEmpty())
-                        studyingAt.setText(getString(R.string.profile_studies, profile.getSubject(), profile.getSchool()));
-                    else
-                        studyingAt.setText(getString(R.string.profile_studies_alt, profile.getSchool()));
-                }
-                else
-                    studyingAt.setText(R.string.profile_student);
-            }
-            else if ("teacher".equals(profile.getRole())) {
-                if (profile.getSchool() != null && !profile.getSchool().isEmpty()) {
-                    if (profile.getSubject() != null && !profile.getSubject().isEmpty())
-                        studyingAt.setText(getString(R.string.profile_teaches, profile.getSubject(), profile.getSchool()));
-                    else
-                        studyingAt.setText(getString(R.string.profile_teaches_alt, profile.getSchool()));
-                }
-                else
-                    studyingAt.setText(R.string.profile_teacher);
-            }
-        }
-
-        if (self) {
-            editProfile.setVisibility(View.VISIBLE);
-            editProfile.setOnClickListener((v) -> {
-                Intent i = new Intent(requireContext(), ActivityEditProfileDetails.class);
-                i.putExtra("profileInfo", profile);
-                startActivity(i);
-            });
-        }
-        else {
-            editProfile.setVisibility(View.GONE);
-        }
+    protected int GetTag() {
+        return Math.abs(TAG.hashCode());
     }
 }

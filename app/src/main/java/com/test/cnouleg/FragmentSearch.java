@@ -1,47 +1,52 @@
 package com.test.cnouleg;
 
-import androidx.fragment.app.FragmentActivity;
-import androidx.fragment.app.FragmentManager;
-import androidx.fragment.app.FragmentResultListener;
-import androidx.lifecycle.ViewModelProvider;
-
-import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
-
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import androidx.fragment.app.Fragment;
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
-
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentActivity;
+import androidx.recyclerview.widget.ConcatAdapter;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.StaggeredGridLayoutManager;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
-import com.test.cnouleg.api.Profile;
-import com.test.cnouleg.api.ProfileResults;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.test.cnouleg.api.Note;
 import com.test.cnouleg.api.NotesResults;
+import com.test.cnouleg.api.Profile;
+import com.test.cnouleg.api.ProfileResults;
 import com.test.cnouleg.utils.AccessTokenUtils;
 import com.test.cnouleg.utils.SharedUtils;
 
 import java.io.IOException;
 import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class FragmentSearch extends Fragment {
-    FragmentActivity context;
-    private ViewModelSearch viewModel;
+    public static final String TAG = FragmentSearch.class.getSimpleName();
 
-    RecyclerView recyclerView;
-    SearchAdapter searchAdapter;
-    SwipeRefreshLayout refreshLayout;
-    FloatingActionButton createNote;
-    FragmentSearchBar searchBarFragment;
+    private FragmentActivity context;
+    private RecyclerView recyclerView;
+    private SearchAdapter searchAdapter;
+    private SwipeRefreshLayout refreshLayout;
+    private LinearProgressIndicator progressIndicator;
+    private FloatingActionButton createNote;
+
+    private final AtomicInteger searchGeneration = new AtomicInteger(0);
+    private SearchBarView.SearchParams currentParams =
+            new SearchBarView.SearchParams("", 0, new String[0], "any", "any");
 
     public FragmentSearch() {}
 
@@ -49,18 +54,6 @@ public class FragmentSearch extends Fragment {
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         context = requireActivity();
-        viewModel = new ViewModelProvider(this).get(ViewModelSearch.class);
-        searchBarFragment = new FragmentSearchBar();
-
-        getParentFragmentManager().setFragmentResultListener("search", this, (requestKey, result) -> {
-            String text = result.getString("text", null);
-            int rating = result.getInt("rating", 0);
-            String[] tags = result.getStringArray("tags");
-            String subject = result.getString("subject", null);
-            String classLevel = result.getString("classLevel", null);
-
-            BeginSearch(text, rating, tags, subject, classLevel);
-        });
     }
 
     @Override
@@ -69,11 +62,25 @@ public class FragmentSearch extends Fragment {
         View view = inflater.inflate(R.layout.fragment_search, container, false);
 
         recyclerView = view.findViewById(R.id.recyclerView);
+        recyclerView.setId(GetTag()); // Mantiene la compatibilità con liftOnScrollTargetViewId di ActivityMain
         refreshLayout = view.findViewById(R.id.refreshLayout);
+        progressIndicator = view.findViewById(R.id.searchProgressIndicator);
+
+        int primaryColor = MaterialColors.getColor(
+                refreshLayout,
+                androidx.appcompat.R.attr.colorPrimary
+        );
+        int surfaceContainerHigh = MaterialColors.getColor(
+                refreshLayout,
+                com.google.android.material.R.attr.colorSurfaceContainerHigh
+        );
+
+        refreshLayout.setColorSchemeColors(primaryColor);
+        refreshLayout.setProgressBackgroundColorSchemeColor(surfaceContainerHigh);
 
         createNote = view.findViewById(R.id.create_note_fab);
-        createNote.setOnClickListener((v) ->
-                startActivity(new Intent(requireContext(), ActivityNoteEditor.class)));
+        createNote.setOnClickListener(v ->
+                startActivity(new Intent(requireContext(), ActivityNoteUploadSelection.class)));
 
         createNote.setVisibility(AccessTokenUtils.GetAccessToken(context) != null ? View.VISIBLE : View.GONE);
 
@@ -84,29 +91,29 @@ public class FragmentSearch extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        refreshLayout.setOnRefreshListener(this::BeginSearch);
-        recyclerView.setLayoutManager(new LinearLayoutManager(context));
-        searchAdapter = new SearchAdapter(context, viewID -> {
-            try {
-                FragmentManager fragmentManager = context.getSupportFragmentManager();
-                if (searchBarFragment.isAdded()) {
-                    fragmentManager.popBackStackImmediate(FragmentSearchBar.TAG, 0);
+        // Il pull-to-refresh mantiene la query e i filtri attuali
+        refreshLayout.setOnRefreshListener(() -> beginSearch(currentParams, true));
 
-                } else {
-                    fragmentManager.beginTransaction()
-                            .replace(viewID, searchBarFragment, FragmentSearchBar.TAG)
-                            .commit();
-                }
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
+        int spanCount = getResources().getInteger(R.integer.note_grid_span_count);
+        StaggeredGridLayoutManager layoutManager =
+                new StaggeredGridLayoutManager(spanCount, StaggeredGridLayoutManager.VERTICAL);
+        layoutManager.setGapStrategy(StaggeredGridLayoutManager.GAP_HANDLING_NONE);
+        recyclerView.setLayoutManager(layoutManager);
+
+        refreshLayout.setOnChildScrollUpCallback((parent, child) -> recyclerView.canScrollVertically(-1));
+
+        SearchHeaderAdapter headerAdapter = new SearchHeaderAdapter(params -> {
+            currentParams = params;
+            beginSearch(params, false);
         });
 
-        recyclerView.setAdapter(searchAdapter);
+        // Ricordati di rimuovere il vecchio costruttore/logica dell'header da SearchAdapter
+        searchAdapter = new SearchAdapter(context);
 
-        // refreshLayout.setRefreshing(true);
+        recyclerView.setAdapter(new ConcatAdapter(headerAdapter, searchAdapter));
 
-        BeginSearch();
+        // Primo caricamento
+        beginSearch(currentParams, false);
     }
 
     @Override
@@ -115,57 +122,77 @@ public class FragmentSearch extends Fragment {
         createNote.setVisibility(AccessTokenUtils.GetAccessToken(context) != null ? View.VISIBLE : View.GONE);
     }
 
-    private void BeginSearch() {
-        BeginSearch(null, 0, null, null, null);
-    }
-    public void BeginSearch(String text, int rating, String[] tags, String subject, String classLevel) {
+    public void beginSearch(@NonNull SearchBarView.SearchParams params, boolean fromSwipeRefresh) {
+        final int requestId = searchGeneration.incrementAndGet();
+
+        // Mostra la barra lineare solo se l'utente non sta già usando lo spinner di SwipeRefreshLayout
+        if (!fromSwipeRefresh && progressIndicator != null) {
+            progressIndicator.setVisibility(View.VISIBLE);
+        }
+
         new Thread(() -> {
             try {
+                String utf8 = StandardCharsets.UTF_8.name();
                 String srv = SharedUtils.GetServer(context);
+                StringBuilder notesQuery = new StringBuilder(srv).append("/api/notes/?");
 
-                StringBuilder notesQuery = new StringBuilder(srv + "/api/notes/?");
-
-                if (text != null && !text.trim().isEmpty())
-                    notesQuery.append("&text=").append(text);
-                if (rating > 0)
-                    notesQuery.append("&rating=").append(rating);
-                if (tags != null) {
-                    for (String tag : tags) {
-                        notesQuery.append("&tags[]=").append(tag);
+                if (params.text != null && !params.text.trim().isEmpty()) {
+                    notesQuery.append("&text=").append(URLEncoder.encode(params.text.trim(), utf8));
+                }
+                if (params.rating > 0) {
+                    notesQuery.append("&rating=").append(params.rating);
+                }
+                if (params.tags != null) {
+                    for (String tag : params.tags) {
+                        notesQuery.append("&tags[]=").append(URLEncoder.encode(tag, utf8));
                     }
                 }
-                if (subject != null && !"any".contentEquals(subject))
-                    notesQuery.append("&subject=").append(subject);
-                if (classLevel != null && !"any".contentEquals(classLevel))
-                    notesQuery.append("&school=").append(classLevel);
+                if (params.subject != null && !"any".equals(params.subject)) {
+                    notesQuery.append("&subject=").append(URLEncoder.encode(params.subject, utf8));
+                }
+                if (params.classLevel != null && !"any".equals(params.classLevel)) {
+                    notesQuery.append("&school=").append(URLEncoder.encode(params.classLevel, utf8));
+                }
 
-                NotesResults notesResults = StaticData.getMapper().readValue(new URL(notesQuery.toString()), NotesResults.class);
+                NotesResults notesResults = StaticData.getMapper()
+                        .readValue(new URL(notesQuery.toString()), NotesResults.class);
 
                 HashMap<String, Profile> authorMapping = new HashMap<>();
 
                 if (notesResults.getNotes().length > 0) {
-                    StringBuilder b = new StringBuilder(srv + "/api/users/?");
+                    StringBuilder usersQuery = new StringBuilder(srv).append("/api/users/?");
                     for (Note note : notesResults.getNotes()) {
-                        b.append("&include_id[]=").append(note.getAuthorID());
+                        usersQuery.append("&include_id[]=")
+                                .append(URLEncoder.encode(note.getAuthorID(), utf8));
                     }
 
-                    ProfileResults authorResults = StaticData.getMapper().readValue(new URL(b.toString()), ProfileResults.class);
+                    ProfileResults authorResults = StaticData.getMapper()
+                            .readValue(new URL(usersQuery.toString()), ProfileResults.class);
                     for (Profile author : authorResults.getUsers()) {
                         authorMapping.put(author.getId(), author);
                     }
                 }
 
                 context.runOnUiThread(() -> {
+                    // Ignora risposte obsoleto se nel frattempo è partita una ricerca più recente
+                    if (!isAdded() || requestId != searchGeneration.get()) return;
+
                     refreshLayout.setRefreshing(false);
+                    progressIndicator.setVisibility(View.GONE);
                     searchAdapter.ReplaceNotes(Arrays.asList(notesResults.getNotes()), authorMapping);
-                    getParentFragmentManager().setFragmentResult("searchEnd", Bundle.EMPTY);
                 });
             } catch (IOException e) {
                 context.runOnUiThread(() -> {
+                    if (!isAdded() || requestId != searchGeneration.get()) return;
+
                     refreshLayout.setRefreshing(false);
-                    getParentFragmentManager().setFragmentResult("searchEnd", Bundle.EMPTY);
+                    progressIndicator.setVisibility(View.GONE);
                 });
             }
         }).start();
+    }
+
+    protected int GetTag() {
+        return Math.abs(TAG.hashCode());
     }
 }

@@ -124,33 +124,47 @@ public class StepperRegistration0 extends StepperFragment {
                 progressIndicator.setVisibility(View.VISIBLE);
                 nextButton.setEnabled(false);
 
-                Request.Builder builder = new Request.Builder()
-                    .url(SharedUtils.GetServer(context) + "/api/validate_email/?email=" + email)
-                    .get();
+                String encodedEmail = android.net.Uri.encode(email);
+                Request request = new Request.Builder()
+                        .url(SharedUtils.GetServer(context) + "/api/validate_email/?email=" + encodedEmail)
+                        .get()
+                        .build();
 
-                StaticData.getClient().newCall(builder.build()).enqueue(new Callback() {
+                StaticData.getClient().newCall(request).enqueue(new Callback() {
                     @Override
                     public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                        if (!isAdded()) return;
                         requireActivity().runOnUiThread(() -> {
                             progressIndicator.setVisibility(View.GONE);
                             nextButton.setEnabled(true);
-
                             Snackbar.make(nextButton, R.string.error_generic_server, Snackbar.LENGTH_SHORT).show();
                         });
                     }
 
                     @Override
                     public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
-                        boolean exists = StaticData.getMapper().readValue(response.body().bytes(), EmailValidationResult.class).exists();
-                        response.body().close();
+                        boolean success = response.isSuccessful();
+                        boolean exists = false;
+                        if (success && response.body() != null) {
+                            exists = StaticData.getMapper().readValue(response.body().bytes(), EmailValidationResult.class).exists();
+                        }
+                        if (response.body() != null) {
+                            response.body().close();
+                        }
 
+                        final boolean emailExists = exists;
+                        if (!isAdded()) return;
                         requireActivity().runOnUiThread(() -> {
-                            if (!exists)
+                            progressIndicator.setVisibility(View.GONE);
+                            nextButton.setEnabled(true);
+
+                            if (!success) {
+                                Snackbar.make(nextButton, R.string.error_generic_server, Snackbar.LENGTH_SHORT).show();
+                            } else if (!emailExists) {
                                 registrationFormViewModel.UpdateFirstStep(email, username, password);
-                            else {
+                            } else {
+                                emailEditText.setErrorEnabled(true);
                                 emailEditText.setError(context.getString(R.string.error_email_already_exists));
-                                progressIndicator.setVisibility(View.INVISIBLE);
-                                nextButton.setEnabled(true);
                             }
                         });
                     }

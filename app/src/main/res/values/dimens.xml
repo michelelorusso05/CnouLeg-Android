@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="form_max_width">600dp</dimen>
+    <dimen name="grid_max_width">1080dp</dimen>
+    <integer name="note_grid_span_count">1</integer>
+    <integer name="editor_split_orientation">1</integer>
+</resources>

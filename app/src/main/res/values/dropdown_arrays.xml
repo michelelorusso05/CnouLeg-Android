@@ -39,4 +39,37 @@
         <item>@drawable/proglang_drawable_sql</item>
         <item>@drawable/proglang_drawable_swift</item>
     </integer-array>
+
+    <string-array name="mermaid_diagram_values">
+        <item>flowchart</item>
+        <item>sequence</item>
+        <item>class</item>
+        <item>state</item>
+        <item>er</item>
+        <item>mindmap</item>
+        <item>gantt</item>
+        <item>pie</item>
+    </string-array>
+
+    <string-array name="mermaid_diagrams">
+        <item>@string/diagram_flowchart</item>
+        <item>@string/diagram_sequence</item>
+        <item>@string/diagram_class</item>
+        <item>@string/diagram_state</item>
+        <item>@string/diagram_er</item>
+        <item>@string/diagram_mindmap</item>
+        <item>@string/diagram_gantt</item>
+        <item>@string/diagram_pie</item>
+    </string-array>
+
+    <array name="mermaid_diagrams_drawables">
+        <item>@drawable/account_tree</item>
+        <item>@drawable/swap_horiz</item>
+        <item>@drawable/schema</item>
+        <item>@drawable/alt_route</item>
+        <item>@drawable/table_chart</item>
+        <item>@drawable/hub</item>
+        <item>@drawable/view_timeline</item>
+        <item>@drawable/pie_chart</item>
+    </array>
 </resources>

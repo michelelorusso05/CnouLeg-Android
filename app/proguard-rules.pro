@@ -23,3 +23,7 @@
 -keepclassmembers class com.jsibbold.zoomage.ZoomageView {
     public *;
 }
+
+-keep class ru.noties.jlatexmath.** { *; }
+-keep class org.scilab.forge.jlatexmath.** { *; }
+-dontwarn ru.noties.jlatexmath.**

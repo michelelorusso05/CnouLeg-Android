@@ -7,13 +7,14 @@ import androidx.lifecycle.ViewModel;
 public class RegistrationFormViewModel extends ViewModel {
     private final MutableLiveData<RegistrationFormState> uiState =
             new MutableLiveData<>(new RegistrationFormState());
+
     public LiveData<RegistrationFormState> getUiState() {
         return uiState;
     }
 
     public void UpdateFirstStep(String email, String username, String password) {
         RegistrationFormState s = uiState.getValue();
-        assert s != null;
+        if (s == null) s = new RegistrationFormState();
 
         s.email = email;
         s.username = username;
@@ -25,8 +26,7 @@ public class RegistrationFormViewModel extends ViewModel {
 
     public void UpdateSecondStep(String date, String gender) {
         RegistrationFormState s = uiState.getValue();
-        assert s != null;
-        assert s.email != null;
+        if (s == null) return;
 
         s.birthdate = date;
         s.gender = gender;
@@ -35,10 +35,19 @@ public class RegistrationFormViewModel extends ViewModel {
         uiState.setValue(s);
     }
 
+    public void previousStep() {
+        RegistrationFormState s = uiState.getValue();
+        if (s != null && s.step == 1) {
+            s.step = 0;
+            uiState.setValue(s);
+        }
+    }
+
     public static class RegistrationFormState {
         public RegistrationFormState() {
             step = 0;
         }
+
         public String email;
         public String password;
         public String username;

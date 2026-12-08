@@ -17,7 +17,7 @@ public class MainActivityFragmentAdapter extends FragmentStateAdapter {
             case 0:
                 return new FragmentSearch();
             case 1:
-                return new FragmentProfileWrapper();
+                return new FragmentProfile();
         }
         throw new IllegalStateException("This ViewPager only has " + getItemCount() + " fragments");
     }
