@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 
 import okhttp3.Call;
@@ -163,10 +164,7 @@ public class SearchAdapter extends RecyclerView.Adapter<SearchAdapter.NoteViewHo
             String server = SharedUtils.GetServer(context);
 
             if (author.getProfilePicURL() != null && !author.getProfilePicURL().isEmpty()) {
-                Glide.with(context)
-                        .load(server + "/profile_pics/" + author.getProfilePicURL())
-                        .placeholder(R.drawable.account_circle_24px)
-                        .into(holder.picThumb);
+                SharedUtils.loadProfilePic(context, holder.picThumb, author.getProfilePicURL());
             } else {
                 holder.picThumb.setImageResource(R.drawable.account_circle_24px);
             }
@@ -176,6 +174,33 @@ public class SearchAdapter extends RecyclerView.Adapter<SearchAdapter.NoteViewHo
         }
 
         holder.editButton.setVisibility(allowEdit ? View.VISIBLE : View.GONE);
+    }
+
+    private static final String PAYLOAD_PROFILE_PIC = "status_profile_pic";
+
+    public void refreshProfilePics() {
+        int count = getItemCount();
+        if (count > 0) {
+            notifyItemRangeChanged(0, count, PAYLOAD_PROFILE_PIC);
+        }
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull NoteViewHolder holder, int position, @NonNull List<Object> payloads) {
+        if (payloads.isEmpty()) {
+            onBindViewHolder(holder, position);
+            return;
+        }
+
+        if (payloads.contains(PAYLOAD_PROFILE_PIC)) {
+            Note current = notes.get(position);
+            Profile author = authorHashMap.get(current.getAuthorID());
+            if (author != null && author.getProfilePicURL() != null && !author.getProfilePicURL().isEmpty()) {
+                SharedUtils.loadProfilePic(context, holder.picThumb, author.getProfilePicURL());
+            } else {
+                holder.picThumb.setImageResource(R.drawable.account_circle_24px);
+            }
+        }
     }
 
     @Override

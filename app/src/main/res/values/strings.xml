@@ -298,5 +298,42 @@
     <string name="error_insert_current_password">Insert current password</string>
     <string name="error_password_match">New password and old password must not match</string>
     <string name="label_password_updated">Password updated successfully</string>
+    <string name="view_editor">Editor</string>
+    <string name="view_preview">Preview</string>
+    <string name="view_split">Split</string>
+    <string name="action_report">Report</string>
 
+    <string-array name="report_reason_strings">
+        <item>Spam</item>
+        <item>Offensive content</item>
+        <item>Inappropriate content</item>
+        <item>Copyright violation</item>
+        <item>Misinformation</item>
+        <item>Other</item>
+    </string-array>
+
+    <string name="dialog_report_title">Report</string>
+    <string name="report_reason_hint">Report reason</string>
+    <string name="report_details_hint">Additional info</string>
+    <string name="error_report_details_required">Insert details</string>
+    <string name="report_sent_success">Report sent</string>
+    <string name="error_report_invalid">Report request is not valid</string>
+    <string name="error_report_not_found">This item doesn\'t exist anymore</string>
+    <string name="error_report_rate_limit">You sent too many reports in the last 24 hours</string>
+    <string name="role_staff_admin">Admin</string>
+    <string name="role_staff_mod">Moderator</string>
+    <string name="action_remove">Delete</string>
+    <string name="comment_more_options">More options</string>
+    <string name="dialog_delete_comment_title">Delete comment</string>
+    <string name="dialog_delete_comment_message">Do you want to delete this comment? This cannot be undone.</string>
+    <string name="comment_deleted_success">Comment deleted</string>
+    <string name="error_delete_comment">An error occourred while deleting the comment</string>
+    <string name="sort_by">Sort by</string>
+    <string name="sort_by_current">Sort by: %1$s</string>
+    <string name="sort_recent">Most recent</string>
+    <string name="sort_oldest">Oldest</string>
+    <string name="sort_rating">Top rated</string>
+    <string name="sort_worst">Lowest rated</string>
+    <string name="sort_popular">Most rated</string>
+    <string name="sort_title">Title (A-Z)</string>
 </resources>

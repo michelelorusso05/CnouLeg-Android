@@ -1,9 +1,11 @@
 package com.test.cnouleg;
 
 import android.content.Intent;
-import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.Menu;
+import android.view.MenuInflater;
+import android.view.MenuItem;
 import android.view.View;
 
 import androidx.activity.EdgeToEdge;
@@ -11,14 +13,15 @@ import androidx.activity.SystemBarStyle;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
+import androidx.core.view.MenuProvider;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.appbar.MaterialToolbar;
-import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.test.cnouleg.api.Profile;
+import com.test.cnouleg.utils.ReportUtils;
 import com.test.cnouleg.utils.SharedUtils;
 
 import java.util.List;
@@ -26,7 +29,7 @@ import java.util.List;
 public class ActivityViewProfileDetails extends AppCompatActivity {
     private static final int MENU_SHARE_ID = 1001;
 
-    String id;
+    String profileId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -85,12 +88,12 @@ public class ActivityViewProfileDetails extends AppCompatActivity {
             extras.putString("profileID", linkId);
         }
 
-        id = extras.getString("profileID");
-        if ((id == null || id.isEmpty()) && extras.containsKey("profile")) {
+        profileId = extras.getString("profileID");
+        if ((profileId == null || profileId.isEmpty()) && extras.containsKey("profile")) {
             Profile profile = SharedUtils.GetParcelable(extras, "profile", Profile.class);
             if (profile != null) {
-                id = profile.getId();
-                extras.putString("profileID", id);
+                profileId = profile.getId();
+                extras.putString("profileID", profileId);
             }
         }
 
@@ -113,39 +116,38 @@ public class ActivityViewProfileDetails extends AppCompatActivity {
     }
 
     private void setupToolbarMenu() {
-        addMenuProvider(new androidx.core.view.MenuProvider() {
+        addMenuProvider(new MenuProvider() {
             @Override
-            public void onCreateMenu(@NonNull android.view.Menu menu, @NonNull android.view.MenuInflater menuInflater) {
-                int iconColor = com.google.android.material.color.MaterialColors.getColor(
-                        ActivityViewProfileDetails.this,
-                        com.google.android.material.R.attr.colorOnSurface,
-                        0
-                );
+            public void onCreateMenu(@NonNull Menu menu, @NonNull MenuInflater menuInflater) {
+                menuInflater.inflate(R.menu.menu_profile, menu);
+            }
 
-
-                android.view.MenuItem shareItem = menu.add(
-                        android.view.Menu.NONE,
-                        MENU_SHARE_ID,
-                        android.view.Menu.NONE,
-                        R.string.action_share
-                );
-                shareItem.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
-                Drawable shareIcon = androidx.core.content.ContextCompat.getDrawable(
-                        ActivityViewProfileDetails.this,
-                        R.drawable.share
-                );
-                if (shareIcon != null) {
-                    shareIcon = androidx.core.graphics.drawable.DrawableCompat.wrap(shareIcon.mutate());
-                    androidx.core.graphics.drawable.DrawableCompat.setTint(shareIcon, iconColor);
-                    shareItem.setIcon(shareIcon);
+            @Override
+            public void onPrepareMenu(@NonNull Menu menu) {
+                MenuItem reportItem = menu.findItem(R.id.action_report);
+                if (reportItem != null) {
+                    reportItem.setVisible(ReportUtils.canReport(
+                            ActivityViewProfileDetails.this,
+                            profileId,
+                            profileId
+                    ));
                 }
             }
 
             @Override
-            public boolean onMenuItemSelected(@NonNull android.view.MenuItem menuItem) {
+            public boolean onMenuItemSelected(@NonNull MenuItem menuItem) {
                 int id = menuItem.getItemId();
-                if (id == MENU_SHARE_ID) {
+                if (id == R.id.action_share) {
                     shareUserUrl();
+                    return true;
+                } else if (id == R.id.action_report) {
+
+                    ReportUtils.showReportDialog(
+                            ActivityViewProfileDetails.this,
+                            ReportUtils.TYPE_USER,
+                            profileId
+                    );
+
                     return true;
                 }
                 return false;
@@ -154,9 +156,9 @@ public class ActivityViewProfileDetails extends AppCompatActivity {
     }
 
     private void shareUserUrl() {
-        if (id == null || id.isEmpty()) return;
+        if (profileId == null || profileId.isEmpty()) return;
 
-        String userUrl = "https://cnouleg.web.app/user/" + id;
+        String userUrl = "https://cnouleg.web.app/user/" + profileId;
         Intent shareIntent = new Intent(Intent.ACTION_SEND);
         shareIntent.setType("text/plain");
         shareIntent.putExtra(Intent.EXTRA_TEXT, userUrl);

@@ -51,4 +51,13 @@
         <item>@drawable/steps_24px</item>
         <item>@drawable/other_24px</item>
     </integer-array>
+
+    <string-array name="report_reason_values">
+        <item>spam</item>
+        <item>offensive</item>
+        <item>inappropriate</item>
+        <item>copyright</item>
+        <item>misinformation</item>
+        <item>other</item>
+    </string-array>
 </resources>
