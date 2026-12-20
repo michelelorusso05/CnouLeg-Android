@@ -3,6 +3,7 @@ package com.test.cnouleg;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.TypedArray;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -11,17 +12,25 @@ import android.text.TextWatcher;
 import android.util.AttributeSet;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.appcompat.content.res.AppCompatResources;
+import androidx.appcompat.widget.TooltipCompat;
+import androidx.core.view.AccessibilityDelegateCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 
 import com.google.android.material.badge.BadgeDrawable;
 import com.google.android.material.badge.BadgeUtils;
@@ -33,6 +42,7 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.slider.Slider;
 import com.google.common.collect.Lists;
+import com.test.cnouleg.api.NoteSort;
 import com.test.cnouleg.utils.IconArrayAdapter;
 import com.test.cnouleg.utils.SharedUtils;
 
@@ -47,13 +57,21 @@ public class SearchBarView extends LinearLayout {
         public final String[] tags;
         public final String subject;
         public final String classLevel;
+        @NonNull
+        public final NoteSort sort;
 
         public SearchParams(String text, int rating, String[] tags, String subject, String classLevel) {
+            this(text, rating, tags, subject, classLevel, NoteSort.DEFAULT);
+        }
+
+        public SearchParams(String text, int rating, String[] tags,
+                            String subject, String classLevel, @Nullable NoteSort sort) {
             this.text = text;
             this.rating = rating;
             this.tags = tags;
             this.subject = subject;
             this.classLevel = classLevel;
+            this.sort = sort != null ? sort : NoteSort.DEFAULT;
         }
     }
 
@@ -66,19 +84,23 @@ public class SearchBarView extends LinearLayout {
     private final EditText searchBar;
     private final MaterialButton clearButton;
     private final MaterialButton filterButton;
+    private final MaterialButton sortButton;
+    private final ColorStateList defaultSortIconTint;
     private final Handler debounceHandler = new Handler(Looper.getMainLooper());
     private Runnable pendingSearchRunnable;
 
     private OnSearchListener listener;
     private boolean ignoreTextChanges = false;
 
-    // Stato persistente dei filtri
+    // Stato persistente dei filtri e dell'ordinamento (l'ordine non conta nei filtri)
     private String school = "any";
     private String subject = "any";
     private String tempSchool = "any";
     private String tempSubject = "any";
     private String[] tags = new String[0];
     private int rating = 0;
+    @NonNull
+    private NoteSort sort = NoteSort.DEFAULT;
 
     private BadgeDrawable filterBadge;
 
@@ -94,13 +116,22 @@ public class SearchBarView extends LinearLayout {
         searchBar = findViewById(R.id.searchBar);
         clearButton = findViewById(R.id.clearButton);
         filterButton = findViewById(R.id.filterButton);
+        sortButton = findViewById(R.id.sortButton);
+        defaultSortIconTint = sortButton.getIconTint();
 
         setupSearchInput();
         setupFilterDialog();
+        setupSortDialog();
+        updateSortButton();
     }
 
     public void setOnSearchListener(@Nullable OnSearchListener listener) {
         this.listener = listener;
+    }
+
+    public void setSort(@Nullable NoteSort sort) {
+        this.sort = sort != null ? sort : NoteSort.DEFAULT;
+        updateSortButton();
     }
 
     private void setupSearchInput() {
@@ -156,7 +187,48 @@ public class SearchBarView extends LinearLayout {
     private void dispatchSearch() {
         if (listener == null) return;
         String query = searchBar.getText() != null ? searchBar.getText().toString().trim() : "";
-        listener.onSearch(new SearchParams(query, rating, tags, subject, school));
+        listener.onSearch(new SearchParams(query, rating, tags, subject, school, sort));
+    }
+
+    private void setupSortDialog() {
+        sortButton.setOnClickListener(v -> {
+            NoteSort[] options = NoteSort.values();
+            CharSequence[] labels = new CharSequence[options.length];
+            for (int i = 0; i < options.length; i++) {
+                labels[i] = getContext().getString(options[i].getLabelRes());
+            }
+
+            new MaterialAlertDialogBuilder(getContext())
+                    .setTitle(R.string.sort_by)
+                    .setIcon(R.drawable.swap_vert)
+                    .setSingleChoiceItems(labels, sort.ordinal(), (dialogInterface, which) -> {
+                        NoteSort selected = options[which];
+                        if (selected != sort) {
+                            sort = selected;
+                            updateSortButton();
+                            triggerSearchImmediately();
+                        }
+                        dialogInterface.dismiss();
+                    })
+                    .setNegativeButton(R.string.action_cancel, (dialogInterface, which) -> dialogInterface.cancel())
+                    .show();
+        });
+    }
+
+    private void updateSortButton() {
+        boolean isCustomSort = sort != NoteSort.DEFAULT;
+        ColorStateList tint = isCustomSort
+                ? ColorStateList.valueOf(MaterialColors.getColor(
+                sortButton, androidx.appcompat.R.attr.colorPrimary))
+                : defaultSortIconTint;
+        sortButton.setIconTint(tint);
+
+        String description = getContext().getString(
+                R.string.sort_by_current,
+                getContext().getString(sort.getLabelRes())
+        );
+        sortButton.setContentDescription(description);
+        TooltipCompat.setTooltipText(sortButton, description);
     }
 
     private void setupFilterDialog() {
@@ -165,7 +237,6 @@ public class SearchBarView extends LinearLayout {
             LayoutInflater inflater = LayoutInflater.from(context);
             View layout = inflater.inflate(R.layout.dialog_search_filters, null);
 
-            // Inizializza i valori temporanei con quelli attuali (evita reset accidentali)
             tempSchool = school;
             tempSubject = subject;
 
@@ -291,7 +362,6 @@ public class SearchBarView extends LinearLayout {
 
         final int count = activeCount;
 
-        // post() garantisce che filterButton sia già stato misurato prima di calcolare la posizione del badge
         filterButton.post(() -> {
             if (count > 0) {
                 if (filterBadge == null) {

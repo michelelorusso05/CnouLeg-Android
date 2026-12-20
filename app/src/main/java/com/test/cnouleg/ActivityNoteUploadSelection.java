@@ -70,7 +70,11 @@ public class ActivityNoteUploadSelection extends AppCompatActivity {
             "application/vnd.oasis.opendocument.text",
             "application/rtf",
             "text/rtf",
-            "application/epub+zip"
+            "application/epub+zip",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "text/csv",
+            "text/tab-separated-values",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     };
 
     private View rootView;
@@ -140,7 +144,7 @@ public class ActivityNoteUploadSelection extends AppCompatActivity {
         );
 
         cardOpenEditor.setOnClickListener(v ->
-                openEditor(null, null)
+                openEditor(null, null, ActivityNoteEditor.VIEW_MODE_SPLIT)
         );
 
         cardImportDocument.setOnClickListener(v ->
@@ -298,7 +302,7 @@ public class ActivityNoteUploadSelection extends AppCompatActivity {
                         return;
                     }
 
-                    openEditor(suggestedTitle, finalMarkdown);
+                    openEditor(suggestedTitle, finalMarkdown, ActivityNoteEditor.VIEW_MODE_PREVIEW);
                 });
             }
         });
@@ -337,14 +341,14 @@ public class ActivityNoteUploadSelection extends AppCompatActivity {
                 String markdownContent = buffer.toString(StandardCharsets.UTF_8.name());
                 String suggestedTitle = fileName.replaceFirst("(?i)\\.(md|markdown)$", "");
 
-                runOnUiThread(() -> openEditor(suggestedTitle, markdownContent));
+                runOnUiThread(() -> openEditor(suggestedTitle, markdownContent, ActivityNoteEditor.VIEW_MODE_SPLIT));
             } catch (Exception e) {
                 runOnUiThread(() -> showSnackbar(R.string.error_cant_open_file));
             }
         });
     }
 
-    private void openEditor(@Nullable String title, @Nullable String markdown) {
+    private void openEditor(@Nullable String title, @Nullable String markdown, int editorMode) {
         if (isFinishing() || isDestroyed()) return;
         Intent intent = new Intent(this, ActivityNoteEditor.class);
         if (title != null) {
@@ -353,6 +357,7 @@ public class ActivityNoteUploadSelection extends AppCompatActivity {
         if (markdown != null) {
             intent.putExtra("markdown", markdown);
         }
+        intent.putExtra(ActivityNoteEditor.EXTRA_VIEW_MODE, editorMode);
         editorLauncher.launch(intent);
     }
 

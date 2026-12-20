@@ -278,4 +278,42 @@
     <string name="error_insert_current_password">Inserisci la password attuale</string>
     <string name="error_password_match">La nuova password deve essere diversa da quella attuale</string>
     <string name="label_password_updated">Password aggiornata</string>
+    <string name="view_editor">Editor</string>
+    <string name="view_preview">Anteprima</string>
+    <string name="view_split">Affiancato</string>
+    <string name="action_report">Segnala</string>
+
+    <string-array name="report_reason_strings">
+        <item>Spam</item>
+        <item>Contenuto offensivo</item>
+        <item>Contenuto inappropriato</item>
+        <item>Violazione del copyright</item>
+        <item>Informazioni errate</item>
+        <item>Altro</item>
+    </string-array>
+
+    <string name="dialog_report_title">Segnala</string>
+    <string name="report_reason_hint">Motivo della segnalazione</string>
+    <string name="report_details_hint">Dettagli aggiuntivi</string>
+    <string name="error_report_details_required">Inserisci i dettagli</string>
+    <string name="report_sent_success">Segnalazione inviata</string>
+    <string name="error_report_invalid">Richiesta di segnalazione non valida</string>
+    <string name="error_report_not_found">Questo elemento non esiste più</string>
+    <string name="error_report_rate_limit">Hai raggiunto il limite massimo di segnalazioni nelle ultime 24 ore</string>
+    <string name="role_staff_admin">Amministratore</string>
+    <string name="role_staff_mod">Moderatore</string>
+    <string name="action_remove">Elimina</string>
+    <string name="comment_more_options">Altre opzioni</string>
+    <string name="dialog_delete_comment_title">Elimina commento</string>
+    <string name="dialog_delete_comment_message">Vuoi eliminare definitvamente questo commento?</string>
+    <string name="comment_deleted_success">Commento eliminato</string>
+    <string name="error_delete_comment">Impossibile eliminare il commento</string>
+    <string name="sort_by">Ordina per</string>
+    <string name="sort_by_current">Ordina per: %1$s</string>
+    <string name="sort_recent">Più recenti</string>
+    <string name="sort_oldest">Meno recenti</string>
+    <string name="sort_rating">Voto migliore</string>
+    <string name="sort_worst">Voto peggiore</string>
+    <string name="sort_popular">Più votate</string>
+    <string name="sort_title">Titolo (A-Z)</string>
 </resources>

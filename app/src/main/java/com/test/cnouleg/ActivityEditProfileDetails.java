@@ -746,6 +746,7 @@ public class ActivityEditProfileDetails extends AppCompatActivity {
                             //noinspection ResultOfMethodCallIgnored
                             tempAvatar.delete();
                         }
+                        SharedUtils.invalidateProfilePic(profile.getProfilePicURL());
                         finish();
                     } else if (status == 401) {
                         Snackbar.make(nextButton, R.string.error_authentication_error, Snackbar.LENGTH_SHORT).show();

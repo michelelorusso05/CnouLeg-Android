@@ -14,9 +14,15 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.LayoutInflater;
+import android.view.Menu;
+import android.view.MenuInflater;
+import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ArrayAdapter;
+import android.widget.AutoCompleteTextView;
 import android.widget.EditText;
 
 import androidx.activity.EdgeToEdge;
@@ -26,8 +32,10 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
+import androidx.core.view.MenuProvider;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.ConcatAdapter;
@@ -36,6 +44,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.appbar.CollapsingToolbarLayout;
 import com.google.android.material.appbar.MaterialToolbar;
@@ -51,6 +60,7 @@ import com.test.cnouleg.api.Note;
 import com.test.cnouleg.api.Profile;
 import com.test.cnouleg.api.ProfileResults;
 import com.test.cnouleg.utils.AccessTokenUtils;
+import com.test.cnouleg.utils.ReportUtils;
 import com.test.cnouleg.utils.SharedUtils;
 
 import java.io.File;
@@ -69,6 +79,7 @@ import okhttp3.MediaType;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 public class ActivityReader extends AppCompatActivity {
 
@@ -107,9 +118,6 @@ public class ActivityReader extends AppCompatActivity {
     private String parentReplyingTo;
     private OnBackPressedCallback commentBackCallback;
     private CommentAdapter commentAdapter;
-
-    private static final int MENU_SHARE_ID = 1001;
-    private static final int MENU_DOWNLOAD_MD_ID = 1002;
 
     private final ActivityResultLauncher<String> exportMdPermissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {
@@ -155,8 +163,6 @@ public class ActivityReader extends AppCompatActivity {
             int bottomInset = Math.max(systemBars.bottom, ime.bottom);
 
             appBarLayout.setPadding(systemBars.left, 0, systemBars.right, 0);
-
-            // MaterialCardView richiede setContentPadding invece di setPadding
             bottomBar.setContentPadding(systemBars.left, 0, systemBars.right, bottomInset);
 
             int extraPadding = (int) (16 * getResources().getDisplayMetrics().density);
@@ -179,8 +185,19 @@ public class ActivityReader extends AppCompatActivity {
         if (source != null && source.containsKey("note")) {
             loadedNote = SharedUtils.GetParcelable(source, "note", Note.class);
             author = SharedUtils.GetParcelable(source, "author", Profile.class);
-            init(loadedNote, author);
-            return;
+
+            if (loadedNote != null && loadedNote.getMarkdown() != null) {
+                init(loadedNote, author);
+                return;
+            }
+
+            if (loadedNote != null && loadedNote.getId() != null && loadedNote.getId().length() == 24) {
+                String previewTitle = loadedNote.getTitle() != null ? loadedNote.getTitle() : " ";
+                setTitle(previewTitle);
+                collapsingToolbar.setTitle(previewTitle);
+                retrieveInfo(loadedNote.getId());
+                return;
+            }
         }
 
         Uri data = getIntent().getData();
@@ -207,6 +224,8 @@ public class ActivityReader extends AppCompatActivity {
     }
 
     private void retrieveInfo(String noteID) {
+        final Profile existingAuthor = author;
+
         new Thread(() -> {
             try {
                 String srv = SharedUtils.GetServer(ActivityReader.this);
@@ -214,17 +233,23 @@ public class ActivityReader extends AppCompatActivity {
                 String notesQuery = srv + "/api/notes/?id=" + noteID;
                 Note fetchedNote = StaticData.getMapper().readValue(new URL(notesQuery), Note.class);
 
-                String usersQuery = srv + "/api/users/?include_id[]=" + fetchedNote.getAuthorID();
-                ProfileResults authorResults = StaticData.getMapper().readValue(new URL(usersQuery), ProfileResults.class);
-                Profile fetchedAuthor = authorResults.getUsers().length > 0 ? authorResults.getUsers()[0] : null;
+                Profile fetchedAuthor = existingAuthor;
+                if (fetchedAuthor == null && fetchedNote.getAuthorID() != null) {
+                    String usersQuery = srv + "/api/users/?include_id[]=" + fetchedNote.getAuthorID();
+                    ProfileResults authorResults = StaticData.getMapper().readValue(new URL(usersQuery), ProfileResults.class);
+                    fetchedAuthor = authorResults.getUsers().length > 0 ? authorResults.getUsers()[0] : null;
+                }
 
+                final Profile finalAuthor = fetchedAuthor;
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     loadedNote = fetchedNote;
-                    author = fetchedAuthor;
+                    author = finalAuthor;
                     init(loadedNote, author);
                 });
             } catch (IOException e) {
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     new MaterialAlertDialogBuilder(this)
                             .setTitle("Errore")
                             .setMessage("Impossibile caricare l'appunto.")
@@ -473,10 +498,7 @@ public class ActivityReader extends AppCompatActivity {
                         runOnUiThread(() -> {
                             if (isDestroyed()) return;
                             if (currentUserProfile.getProfilePicURL() != null && !currentUserProfile.getProfilePicURL().isEmpty()) {
-                                Glide.with(ActivityReader.this)
-                                        .load(SharedUtils.GetServer(this) + "/profile_pics/" + currentUserProfile.getProfilePicURL())
-                                        .placeholder(R.drawable.account_circle_24px)
-                                        .into(commentProfilePic);
+                                SharedUtils.loadProfilePic(ActivityReader.this, commentProfilePic, author != null ? author.getProfilePicURL() : null);
                             } else {
                                 commentProfilePic.setImageResource(R.drawable.account_circle_24px);
                             }
@@ -596,8 +618,8 @@ public class ActivityReader extends AppCompatActivity {
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
-                if (response.code() != 200 || response.body() == null) {
-                    if (response.body() != null) response.body().close();
+                if (response.code() != 200) {
+                    response.body().close();
                     runOnUiThread(() -> {
                         if (onError != null) onError.run();
                         Snackbar.make(findViewById(R.id.main), "Impossibile inviare il commento", Snackbar.LENGTH_SHORT).show();
@@ -621,7 +643,6 @@ public class ActivityReader extends AppCompatActivity {
                         c.setParentID(parent);
                     }
 
-                    // Usa currentUserProfile (l'utente loggato) invece di author (l'autore del post)
                     Profile commenterProfile = currentUserProfile != null ? currentUserProfile : author;
                     int insertedCommentPosition = commentAdapter.addComment(c, commenterProfile);
                     recyclerView.smoothScrollToPosition(insertedCommentPosition + 1);
@@ -633,58 +654,37 @@ public class ActivityReader extends AppCompatActivity {
     }
 
     private void setupToolbarMenu() {
-        addMenuProvider(new androidx.core.view.MenuProvider() {
+        addMenuProvider(new MenuProvider() {
             @Override
-            public void onCreateMenu(@NonNull android.view.Menu menu, @NonNull android.view.MenuInflater menuInflater) {
-                int iconColor = com.google.android.material.color.MaterialColors.getColor(
-                        ActivityReader.this,
-                        com.google.android.material.R.attr.colorOnSurface,
-                        0
-                );
+            public void onCreateMenu(@NonNull Menu menu, @NonNull MenuInflater menuInflater) {
+                menuInflater.inflate(R.menu.menu_reader, menu);
+            }
 
-                android.view.MenuItem downloadItem = menu.add(
-                        android.view.Menu.NONE,
-                        MENU_DOWNLOAD_MD_ID,
-                        android.view.Menu.NONE,
-                        R.string.action_export_markdown
-                );
-                downloadItem.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
-                Drawable downloadIcon = androidx.core.content.ContextCompat.getDrawable(
-                        ActivityReader.this,
-                        R.drawable.markdown_document
-                );
-                if (downloadIcon != null) {
-                    downloadIcon = androidx.core.graphics.drawable.DrawableCompat.wrap(downloadIcon.mutate());
-                    androidx.core.graphics.drawable.DrawableCompat.setTint(downloadIcon, iconColor);
-                    downloadItem.setIcon(downloadIcon);
-                }
-
-                android.view.MenuItem shareItem = menu.add(
-                        android.view.Menu.NONE,
-                        MENU_SHARE_ID,
-                        android.view.Menu.NONE,
-                        R.string.action_share
-                );
-                shareItem.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
-                Drawable shareIcon = androidx.core.content.ContextCompat.getDrawable(
-                        ActivityReader.this,
-                        R.drawable.share
-                );
-                if (shareIcon != null) {
-                    shareIcon = androidx.core.graphics.drawable.DrawableCompat.wrap(shareIcon.mutate());
-                    androidx.core.graphics.drawable.DrawableCompat.setTint(shareIcon, iconColor);
-                    shareItem.setIcon(shareIcon);
+            @Override
+            public void onPrepareMenu(@NonNull Menu menu) {
+                MenuItem reportItem = menu.findItem(R.id.action_report);
+                if (reportItem != null) {
+                    String noteId = loadedNote != null ? loadedNote.getId() : null;
+                    String authorId = author != null
+                            ? author.getId()
+                            : (loadedNote != null ? loadedNote.getAuthorID() : null);
+                    reportItem.setVisible(ReportUtils.canReport(ActivityReader.this, noteId, authorId));
                 }
             }
 
             @Override
-            public boolean onMenuItemSelected(@NonNull android.view.MenuItem menuItem) {
+            public boolean onMenuItemSelected(@NonNull MenuItem menuItem) {
                 int id = menuItem.getItemId();
-                if (id == MENU_SHARE_ID) {
+                if (id == R.id.action_export_markdown) {
+                    exportNoteAsMarkdown();
+                    return true;
+                } else if (id == R.id.action_share) {
                     shareNoteUrl();
                     return true;
-                } else if (id == MENU_DOWNLOAD_MD_ID) {
-                    exportNoteAsMarkdown();
+                } else if (id == R.id.action_report) {
+                    if (loadedNote != null && loadedNote.getId() != null) {
+                        ReportUtils.showReportDialog(ActivityReader.this, ReportUtils.TYPE_NOTE, loadedNote.getId());
+                    }
                     return true;
                 }
                 return false;

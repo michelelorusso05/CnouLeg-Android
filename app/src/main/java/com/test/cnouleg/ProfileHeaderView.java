@@ -11,10 +11,12 @@ import android.widget.LinearLayout;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.content.res.AppCompatResources;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.chip.Chip;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.imageview.ShapeableImageView;
@@ -36,6 +38,7 @@ public class ProfileHeaderView extends LinearLayout {
     private final ShapeableImageView authorProfilePic;
     private final MaterialButton editProfile;
     private final MaterialButton logout;
+    private final Chip roleChip;
 
     @Nullable
     private Runnable onLogoutListener;
@@ -59,6 +62,7 @@ public class ProfileHeaderView extends LinearLayout {
         editProfile = findViewById(R.id.edit_profile_button);
         notesLabel = findViewById(R.id.notesLabel);
         logout = findViewById(R.id.logout_button);
+        roleChip = findViewById(R.id.roleChip);
 
         MaterialButton loginButton = findViewById(R.id.loginButton);
         MaterialButton registrationButton = findViewById(R.id.registrationButton);
@@ -113,6 +117,7 @@ public class ProfileHeaderView extends LinearLayout {
         logout.setVisibility(GONE);
         authorProfilePic.setImageResource(R.drawable.account_circle_24px);
         authorName.setText(R.string.account_guest_name);
+        roleChip.setVisibility(GONE);
     }
 
     public void showLoadingState() {
@@ -133,12 +138,7 @@ public class ProfileHeaderView extends LinearLayout {
         authorName.setText(profile.getUsername());
 
         if (profile.getProfilePicURL() != null && !profile.getProfilePicURL().isEmpty()) {
-            Glide.with(context)
-                    .load(SharedUtils.GetServer(context) + "/profile_pics/" + profile.getProfilePicURL())
-                    .skipMemoryCache(true)
-                    .diskCacheStrategy(DiskCacheStrategy.NONE)
-                    .placeholder(R.drawable.account_circle_24px)
-                    .into(authorProfilePic);
+            SharedUtils.loadProfilePic(context, authorProfilePic, profile.getProfilePicURL());
         } else {
             authorProfilePic.setImageResource(R.drawable.account_circle_24px);
         }
@@ -190,6 +190,19 @@ public class ProfileHeaderView extends LinearLayout {
             });
         } else {
             editProfile.setVisibility(GONE);
+        }
+
+        switch (profile.getStaffRole()) {
+            case "moderator":
+                roleChip.setText(R.string.role_staff_mod);
+                roleChip.setChipIcon(AppCompatResources.getDrawable(context, R.drawable.gavel));
+                break;
+            case "admin":
+                roleChip.setText(R.string.role_staff_admin);
+                roleChip.setChipIcon(AppCompatResources.getDrawable(context, R.drawable.shield_person));
+                break;
+            default:
+                roleChip.setVisibility(GONE);
         }
     }
 }

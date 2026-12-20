@@ -20,6 +20,8 @@ public class Profile implements Parcelable {
     private String bio;
     @JsonProperty("profile_pic_url")
     private String profilePicURL;
+    @JsonProperty("staff_role")
+    private String staffRole;
 
     public Profile() {}
     protected Profile(Parcel in) {
@@ -32,6 +34,7 @@ public class Profile implements Parcelable {
         subject = in.readString();
         bio = in.readString();
         profilePicURL = in.readString();
+        staffRole = in.readString();
     }
 
     public static final Creator<Profile> CREATOR = new Creator<Profile>() {
@@ -62,6 +65,7 @@ public class Profile implements Parcelable {
         dest.writeString(subject);
         dest.writeString(bio);
         dest.writeString(profilePicURL);
+        dest.writeString(staffRole);
     }
 
     public String getId() {
@@ -134,5 +138,13 @@ public class Profile implements Parcelable {
 
     public void setProfilePicURL(String profilePicURL) {
         this.profilePicURL = profilePicURL;
+    }
+
+    public String getStaffRole() {
+        return staffRole;
+    }
+
+    public void setStaffRole(String staffRole) {
+        this.staffRole = staffRole;
     }
 }

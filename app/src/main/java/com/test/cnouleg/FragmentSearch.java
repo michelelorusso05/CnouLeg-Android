@@ -20,6 +20,7 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.test.cnouleg.api.Note;
+import com.test.cnouleg.api.NoteSort;
 import com.test.cnouleg.api.NotesResults;
 import com.test.cnouleg.api.Profile;
 import com.test.cnouleg.api.ProfileResults;
@@ -36,17 +37,20 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class FragmentSearch extends Fragment {
     public static final String TAG = FragmentSearch.class.getSimpleName();
+    private static final String KEY_SORT = "search_sort";
 
     private FragmentActivity context;
     private RecyclerView recyclerView;
+    private SearchHeaderAdapter headerAdapter;
     private SearchAdapter searchAdapter;
     private SwipeRefreshLayout refreshLayout;
     private LinearProgressIndicator progressIndicator;
     private FloatingActionButton createNote;
+    private int lastProfilePicRevision;
 
     private final AtomicInteger searchGeneration = new AtomicInteger(0);
     private SearchBarView.SearchParams currentParams =
-            new SearchBarView.SearchParams("", 0, new String[0], "any", "any");
+            new SearchBarView.SearchParams("", 0, new String[0], "any", "any", NoteSort.DEFAULT);
 
     public FragmentSearch() {}
 
@@ -54,6 +58,17 @@ public class FragmentSearch extends Fragment {
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         context = requireActivity();
+
+        if (savedInstanceState != null) {
+            NoteSort savedSort = NoteSort.parse(savedInstanceState.getString(KEY_SORT));
+            currentParams = new SearchBarView.SearchParams("", 0, new String[0], "any", "any", savedSort);
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(KEY_SORT, currentParams.sort.getApiValue());
     }
 
     @Override
@@ -91,8 +106,8 @@ public class FragmentSearch extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        // Il pull-to-refresh mantiene la query e i filtri attuali
-        refreshLayout.setOnRefreshListener(() -> beginSearch(currentParams, true));
+        // Il pull-to-refresh mantiene la query, i filtri e l'ordinamento attuali
+        refreshLayout.setOnRefreshListener(() -> beginSearch(currentParams, true, false));
 
         int spanCount = getResources().getInteger(R.integer.note_grid_span_count);
         StaggeredGridLayoutManager layoutManager =
@@ -102,18 +117,34 @@ public class FragmentSearch extends Fragment {
 
         refreshLayout.setOnChildScrollUpCallback((parent, child) -> recyclerView.canScrollVertically(-1));
 
-        SearchHeaderAdapter headerAdapter = new SearchHeaderAdapter(params -> {
+        headerAdapter = new SearchHeaderAdapter(currentParams.sort, params -> {
+            boolean sortChanged = params.sort != currentParams.sort;
             currentParams = params;
-            beginSearch(params, false);
+            headerAdapter.setSort(params.sort);
+            beginSearch(params, false, sortChanged);
         });
 
-        // Ricordati di rimuovere il vecchio costruttore/logica dell'header da SearchAdapter
         searchAdapter = new SearchAdapter(context);
 
         recyclerView.setAdapter(new ConcatAdapter(headerAdapter, searchAdapter));
 
-        // Primo caricamento
-        beginSearch(currentParams, false);
+        // Primo caricamento (già con l'ordine ripristinato)
+        beginSearch(currentParams, false, false);
+
+        lastProfilePicRevision = SharedUtils.getProfilePicRevision();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+
+        int currentRevision = SharedUtils.getProfilePicRevision();
+        if (currentRevision != lastProfilePicRevision) {
+            lastProfilePicRevision = currentRevision;
+            if (searchAdapter != null) {
+                searchAdapter.refreshProfilePics();
+            }
+        }
     }
 
     @Override
@@ -123,9 +154,14 @@ public class FragmentSearch extends Fragment {
     }
 
     public void beginSearch(@NonNull SearchBarView.SearchParams params, boolean fromSwipeRefresh) {
+        beginSearch(params, fromSwipeRefresh, false);
+    }
+
+    public void beginSearch(@NonNull SearchBarView.SearchParams params,
+                            boolean fromSwipeRefresh,
+                            boolean scrollToTop) {
         final int requestId = searchGeneration.incrementAndGet();
 
-        // Mostra la barra lineare solo se l'utente non sta già usando lo spinner di SwipeRefreshLayout
         if (!fromSwipeRefresh && progressIndicator != null) {
             progressIndicator.setVisibility(View.VISIBLE);
         }
@@ -153,6 +189,7 @@ public class FragmentSearch extends Fragment {
                 if (params.classLevel != null && !"any".equals(params.classLevel)) {
                     notesQuery.append("&school=").append(URLEncoder.encode(params.classLevel, utf8));
                 }
+                notesQuery.append(NoteSort.sortParam(params.sort));
 
                 NotesResults notesResults = StaticData.getMapper()
                         .readValue(new URL(notesQuery.toString()), NotesResults.class);
@@ -174,12 +211,20 @@ public class FragmentSearch extends Fragment {
                 }
 
                 context.runOnUiThread(() -> {
-                    // Ignora risposte obsoleto se nel frattempo è partita una ricerca più recente
                     if (!isAdded() || requestId != searchGeneration.get()) return;
 
                     refreshLayout.setRefreshing(false);
                     progressIndicator.setVisibility(View.GONE);
                     searchAdapter.ReplaceNotes(Arrays.asList(notesResults.getNotes()), authorMapping);
+
+                    if (scrollToTop) {
+                        recyclerView.post(() -> {
+                            if (isAdded() && recyclerView.getLayoutManager() instanceof StaggeredGridLayoutManager) {
+                                ((StaggeredGridLayoutManager) recyclerView.getLayoutManager())
+                                        .scrollToPositionWithOffset(0, 0);
+                            }
+                        });
+                    }
                 });
             } catch (IOException e) {
                 context.runOnUiThread(() -> {

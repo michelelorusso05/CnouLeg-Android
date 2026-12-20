@@ -49,7 +49,13 @@ import com.test.cnouleg.api.Rating;
 import com.test.cnouleg.api.RatingUpdateResult;
 import com.test.cnouleg.api.ValuesTranslator;
 import com.test.cnouleg.utils.AccessTokenUtils;
+import com.test.cnouleg.utils.MarkdownAttachments;
 import com.test.cnouleg.utils.SharedUtils;
+
+import org.commonmark.node.AbstractVisitor;
+import org.commonmark.node.Image;
+import org.commonmark.node.Link;
+import org.commonmark.node.Node;
 
 import java.io.File;
 import java.io.IOException;
@@ -57,9 +63,12 @@ import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.BiConsumer;
 
+import io.noties.markwon.AbstractMarkwonPlugin;
 import io.noties.markwon.Markwon;
 import io.noties.markwon.ext.latex.JLatexMathPlugin;
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin;
@@ -156,10 +165,7 @@ public class NoteReaderView extends LinearLayout {
             });
 
             if (author.getProfilePicURL() != null && !author.getProfilePicURL().isEmpty()) {
-                Glide.with(activity)
-                        .load(SharedUtils.GetServer(activity) + "/profile_pics/" + author.getProfilePicURL())
-                        .placeholder(R.drawable.account_circle_24px)
-                        .into(authorProfilePic);
+                SharedUtils.loadProfilePic(activity, authorProfilePic, author.getProfilePicURL());
             }
         }
 
@@ -199,6 +205,17 @@ public class NoteReaderView extends LinearLayout {
             activity.startActivity(i);
         });
 
+        final Set<String> availableAttachmentPaths = new HashSet<>();
+        if (loadedNote.getContents() != null) {
+            for (Content c : loadedNote.getContents()) {
+                if (c != null && c.getPath() != null && !c.getPath().isEmpty()) {
+                    availableAttachmentPaths.add(c.getPath());
+                }
+            }
+        }
+        final String apiUrl = SharedUtils.GetServer(activity);
+        final String noteId = loadedNote.getId();
+
         boolean isNightMode = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
 
@@ -210,6 +227,32 @@ public class NoteReaderView extends LinearLayout {
         final Markwon markwon = Markwon.builder(activity)
                 .usePlugin(StrikethroughPlugin.create())
                 .usePlugin(TablePlugin.create(activity))
+                .usePlugin(new AbstractMarkwonPlugin() {
+                    @Override
+                    public void beforeRender(@NonNull Node node) {
+                        if (noteId == null || noteId.isEmpty() || availableAttachmentPaths.isEmpty()) {
+                            return;
+                        }
+                        node.accept(new AbstractVisitor() {
+                            @Override
+                            public void visit(@NonNull Image image) {
+                                String resolved = resolveNoteAttachment(image.getDestination(), apiUrl, noteId, availableAttachmentPaths);
+                                if (resolved != null) {
+                                    image.setDestination(resolved);
+                                }
+                            }
+
+                            @Override
+                            public void visit(@NonNull Link link) {
+                                String resolved = resolveNoteAttachment(link.getDestination(), apiUrl, noteId, availableAttachmentPaths);
+                                if (resolved != null) {
+                                    link.setDestination(resolved);
+                                }
+                                visitChildren(link);
+                            }
+                        });
+                    }
+                })
                 .usePlugin(GlideImagesPlugin.create(new GlideImagesPlugin.GlideStore() {
                     @NonNull
                     @Override
@@ -288,6 +331,18 @@ public class NoteReaderView extends LinearLayout {
         documentsRecyclerView.setAdapter(new ContentAdapter(activity, loadedNote.getId(), documents, this::downloadFile));
 
         refreshRatingState();
+    }
+
+    @Nullable
+    private static String resolveNoteAttachment(@Nullable String href,
+                                                @NonNull String apiUrl,
+                                                @NonNull String noteId,
+                                                @NonNull Set<String> availablePaths) {
+        String name = MarkdownAttachments.attachmentName(href);
+        if (name == null || !availablePaths.contains(name)) {
+            return null;
+        }
+        return MarkdownAttachments.contentUrl(apiUrl, noteId, name);
     }
 
     public void setLegacyPermissionRequester(@Nullable BiConsumer<String, ContentAdapter.OnDownloadFinishedCallback> requester) {
@@ -422,16 +477,22 @@ public class NoteReaderView extends LinearLayout {
 
         ensureReceiverRegistered();
 
-        String url = SharedUtils.GetServer(activity) + "/content/" + loadedNote.getId() + "/" + filename;
+        String url = MarkdownAttachments.contentUrl(SharedUtils.GetServer(activity), loadedNote.getId(), filename);
         DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url))
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
                 .setTitle(filename);
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            String ext = filename.substring(filename.lastIndexOf('.') + 1);
-            String mimetype = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
-            request.setMimeType(mimetype).allowScanningByMediaScanner();
+            int dot = filename.lastIndexOf('.');
+            if (dot >= 0 && dot < filename.length() - 1) {
+                String ext = filename.substring(dot + 1);
+                String mimetype = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+                if (mimetype != null) {
+                    request.setMimeType(mimetype);
+                }
+            }
+            request.allowScanningByMediaScanner();
         }
 
         DownloadManager dm = (DownloadManager) activity.getSystemService(DOWNLOAD_SERVICE);

@@ -1,14 +1,18 @@
 package com.test.cnouleg;
 
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.Log;
+import android.util.Pair;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
@@ -23,11 +27,14 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.graphics.Insets;
+import androidx.core.view.ContentInfoCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.widget.NestedScrollView;
@@ -39,9 +46,12 @@ import com.bumptech.glide.RequestBuilder;
 import com.bumptech.glide.load.resource.bitmap.RoundedCorners;
 import com.bumptech.glide.request.RequestOptions;
 import com.bumptech.glide.request.target.Target;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.google.android.material.appbar.AppBarLayout;
+import com.google.android.material.appbar.CollapsingToolbarLayout;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -49,20 +59,35 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputLayout;
-import com.google.android.material.appbar.CollapsingToolbarLayout;
+import com.test.cnouleg.api.Content;
 import com.test.cnouleg.utils.AccessTokenUtils;
+import com.test.cnouleg.utils.AttachmentItem;
 import com.test.cnouleg.utils.IconArrayAdapter;
-import com.test.cnouleg.utils.InputStreamRequestBody;
+import com.test.cnouleg.utils.ImageCompressor;
+import com.test.cnouleg.utils.MarkdownAttachments;
+import com.test.cnouleg.utils.ProgressRequestBody;
 import com.test.cnouleg.utils.SharedUtils;
 
+import org.commonmark.node.AbstractVisitor;
+import org.commonmark.node.Image;
+import org.commonmark.node.Link;
+import org.commonmark.node.Node;
+import org.commonmark.node.Text;
+
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Timer;
-import java.util.TimerTask;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import io.noties.markwon.AbstractMarkwonPlugin;
 import io.noties.markwon.Markwon;
 import io.noties.markwon.editor.MarkwonEditor;
 import io.noties.markwon.ext.latex.JLatexMathPlugin;
@@ -80,24 +105,46 @@ import io.noties.prism4j.GrammarLocator;
 import io.noties.prism4j.Prism4j;
 import okhttp3.Call;
 import okhttp3.Callback;
+import okhttp3.MediaType;
 import okhttp3.MultipartBody;
 import okhttp3.Request;
+import okhttp3.RequestBody;
 import okhttp3.Response;
+import okhttp3.ResponseBody;
 import ru.noties.jlatexmath.JLatexMathDrawable;
 
 
 public class ActivityNoteEditor extends AppCompatActivity {
+
+    public static final String EXTRA_VIEW_MODE = "viewMode";
+    public static final int VIEW_MODE_EDITOR = 0;
+    public static final int VIEW_MODE_PREVIEW = 1;
+    public static final int VIEW_MODE_SPLIT = 2;
+
+    private static final int MAX_IMAGES = 10;
+    private static final int MAX_VIDEOS = 5;
+    private static final int MAX_DOCUMENTS = 5;
+
+    private static final String TYPE_IMAGE = "image";
+    private static final String TYPE_VIDEO = "video";
+    private static final String TYPE_DOCUMENT = "document";
 
     private FloatingActionButton sendFab;
     private EditText markdownEditText;
     private TextView markdownPreview;
     private View editorToolbarContainer;
     private CircularProgressIndicator progressBar;
+    private Snackbar statusSnackbar;
+
     private MaterialButton formatHeaderButton, formatBoldButton, formatItalicButton,
             formatStrikethroughButton, formatUListButton, formatOListButton,
             formatImageButton, formatLinkButton, formatQuotationButton,
             formatMonospaceButton, formatCodeButton, formatTableButton,
             formatHorizontalRuleButton, formatEquationButton, toolbarDoneButton, formatMermaidButton;
+
+    private MaterialButtonToggleGroup editorViewModeToggle;
+    private View previewCard;
+    private int currentViewMode = VIEW_MODE_SPLIT;
 
     private TextInputLayout titleLayout, descriptionLayout, schoolLayout, subjectLayout, markdownLayout;
     private AutoCompleteTextView schoolEditText, subjectEditText;
@@ -107,28 +154,54 @@ public class ActivityNoteEditor extends AppCompatActivity {
     private RecyclerView addedImages, addedVideos, addedDocuments;
     private ContentUploadAdapter addedImagesAdapter, addedVideosAdapter, addedDocumentsAdapter;
 
+    // Stato allegati (fonte di verita unica)
+    private final ArrayList<Content> serverContents = new ArrayList<>();
+    private final HashSet<String> removedContents = new HashSet<>();
+    private final ArrayList<AttachmentItem> newImages = new ArrayList<>();
+    private final ArrayList<AttachmentItem> newVideos = new ArrayList<>();
+    private final ArrayList<AttachmentItem> newDocuments = new ArrayList<>();
+
+    private boolean isNoteContentsLoaded = true;
+    private boolean isUploading = false;
+    private boolean waitingToSend = false;
+    private int pendingCompressions = 0;
+    private int invalidImagesInBatch = 0;
+    private int uploadPlaceholderCounter = 0;
+
+    // Dati per l'inserimento inline dopo il ritorno dal selettore immagini
+    @Nullable
+    private String pendingInlineAltText = null;
+    private int pendingInlineStart = -1;
+    private int pendingInlineEnd = -1;
+
+    private final ExecutorService compressionExecutor = Executors.newSingleThreadExecutor();
+
     private final ActivityResultLauncher<PickVisualMediaRequest> pickImages =
-            registerForActivityResult(new ActivityResultContracts.PickMultipleVisualMedia(), o ->
-                    addedImagesAdapter.AddData(o));
+            registerForActivityResult(new ActivityResultContracts.PickMultipleVisualMedia(), this::addImagesFromList);
     private final ActivityResultLauncher<String> pickImagesLegacy =
-            registerForActivityResult(new ActivityResultContracts.GetMultipleContents(), o ->
-                    addedImagesAdapter.AddData(o));
+            registerForActivityResult(new ActivityResultContracts.GetMultipleContents(), this::addImagesFromList);
+    private final ActivityResultLauncher<PickVisualMediaRequest> pickInlineImages =
+            registerForActivityResult(new ActivityResultContracts.PickMultipleVisualMedia(), this::onInlineImagesPicked);
+    private final ActivityResultLauncher<String> pickInlineImagesLegacy =
+            registerForActivityResult(new ActivityResultContracts.GetMultipleContents(), this::onInlineImagesPicked);
     private final ActivityResultLauncher<PickVisualMediaRequest> pickVideos =
-            registerForActivityResult(new ActivityResultContracts.PickMultipleVisualMedia(), o ->
-                    addedVideosAdapter.AddData(o));
+            registerForActivityResult(new ActivityResultContracts.PickMultipleVisualMedia(), uris ->
+                    addSimpleAttachments(uris, TYPE_VIDEO, MAX_VIDEOS));
     private final ActivityResultLauncher<String> pickVideosLegacy =
-            registerForActivityResult(new ActivityResultContracts.GetMultipleContents(), o ->
-                    addedVideosAdapter.AddData(o));
+            registerForActivityResult(new ActivityResultContracts.GetMultipleContents(), uris ->
+                    addSimpleAttachments(uris, TYPE_VIDEO, MAX_VIDEOS));
     private final ActivityResultLauncher<String> pickDocuments =
-            registerForActivityResult(new ActivityResultContracts.GetMultipleContents(), o ->
-                    addedDocumentsAdapter.AddData(o));
+            registerForActivityResult(new ActivityResultContracts.GetMultipleContents(), uris ->
+                    addSimpleAttachments(uris, TYPE_DOCUMENT, MAX_DOCUMENTS));
 
     private long lastUpdate;
     private boolean shouldUpdate;
     private String id;
 
-    private final android.os.Handler previewHandler =
-            new android.os.Handler(android.os.Looper.getMainLooper());
+    private Markwon markwon;
+    private boolean isNightMode;
+
+    private final Handler previewHandler = new Handler(Looper.getMainLooper());
     private Runnable fastPreviewRunnable;
     private Runnable mermaidRenderRunnable;
     private int previewGeneration = 0;
@@ -168,7 +241,6 @@ public class ActivityNoteEditor extends AppCompatActivity {
             appBarLayout.setPadding(systemBars.left, 0, systemBars.right, 0);
             v.setPadding(systemBars.left, 0, systemBars.right, bottomInset);
 
-            // Il contenitore si alza solo con la tastiera (ime.bottom), lasciando lo sfondo della toolbar dietro la nav bar
             bottomOverlayContainer.setPadding(0, 0, 0, ime.bottom);
 
             editorToolbarContainer.setPadding(
@@ -189,11 +261,7 @@ public class ActivityNoteEditor extends AppCompatActivity {
         progressBar = findViewById(R.id.progressBar);
 
         sendFab = findViewById(R.id.send_fab);
-        sendFab.setOnClickListener(v -> {
-            if (Validate()) {
-                SendNote();
-            }
-        });
+        sendFab.setOnClickListener(v -> handleSendClick());
 
         titleLayout = findViewById(R.id.title_text_field);
         title = titleLayout.getEditText();
@@ -271,7 +339,6 @@ public class ActivityNoteEditor extends AppCompatActivity {
                         String tag = rawTag.trim();
                         if (tag.isEmpty()) continue;
                         if (tags.getChildCount() >= 5) break;
-
                         addTagChip(tag);
                     }
                     s.clear();
@@ -279,62 +346,60 @@ public class ActivityNoteEditor extends AppCompatActivity {
             }
         });
 
-        addedImages = findViewById(R.id.imagesRecyclerView);
-        addedImages.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
-        addedImagesAdapter = new ContentUploadAdapter(this, () -> {
-            if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this)) {
-                pickImages.launch(new PickVisualMediaRequest.Builder()
-                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
-                        .build());
-            } else {
-                pickImagesLegacy.launch("image/*");
-            }
-        }, "image", 10);
-        addedImages.setAdapter(addedImagesAdapter);
+        setupAttachmentAdapters();
 
-        addedVideos = findViewById(R.id.videosRecyclerView);
-        addedVideos.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
-        addedVideosAdapter = new ContentUploadAdapter(this, () -> {
-            if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this)) {
-                pickVideos.launch(new PickVisualMediaRequest.Builder()
-                        .setMediaType(ActivityResultContracts.PickVisualMedia.VideoOnly.INSTANCE)
-                        .build());
-            } else {
-                pickVideosLegacy.launch("video/*");
-            }
-        }, "video", 5);
-        addedVideos.setAdapter(addedVideosAdapter);
-
-        addedDocuments = findViewById(R.id.documentsRecyclerView);
-        addedDocuments.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
-        addedDocumentsAdapter = new ContentUploadAdapter(this, () ->
-                pickDocuments.launch("*/*"), "document", 5);
-        addedDocuments.setAdapter(addedDocumentsAdapter);
+        editorViewModeToggle = findViewById(R.id.editorViewModeToggle);
+        previewCard = findViewById(R.id.previewCard);
 
         markdownLayout = findViewById(R.id.markdown_text_field);
         markdownEditText = markdownLayout.getEditText();
         assert markdownEditText != null;
 
         markdownEditText.setOnFocusChangeListener((v, hasFocus) -> {
-            editorToolbarContainer.setVisibility(hasFocus ? View.VISIBLE : View.GONE);
+            editorToolbarContainer.setVisibility(
+                    hasFocus && currentViewMode != VIEW_MODE_PREVIEW ? View.VISIBLE : View.GONE
+            );
             if (hasFocus) {
                 appBarLayout.setExpanded(false, true);
             }
         });
 
+        setupImagePasteListener();
+
+        editorViewModeToggle.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            int selectedMode;
+            if (checkedId == R.id.btnModeEditor) {
+                selectedMode = VIEW_MODE_EDITOR;
+            } else if (checkedId == R.id.btnModePreview) {
+                selectedMode = VIEW_MODE_PREVIEW;
+            } else {
+                selectedMode = VIEW_MODE_SPLIT;
+            }
+            if (selectedMode != currentViewMode) {
+                applyEditorViewMode(selectedMode, true);
+            }
+        });
+
         markdownPreview = findViewById(R.id.markdown);
 
-        boolean isNightMode = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) ==
+        isNightMode = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES;
 
         Prism4jTheme codeBlockTheme = isNightMode
-                        ? Prism4jThemeDarkula.create()
-                        : Prism4jThemeDefault.create();
+                ? Prism4jThemeDarkula.create()
+                : Prism4jThemeDefault.create();
 
         final GrammarLocator locator = new GrammarLocatorBundle();
-        final Markwon markwon = Markwon.builder(this)
+        markwon = Markwon.builder(this)
                 .usePlugin(StrikethroughPlugin.create())
                 .usePlugin(TablePlugin.create(this))
+                .usePlugin(new AbstractMarkwonPlugin() {
+                    @Override
+                    public void beforeRender(@NonNull Node node) {
+                        transformAttachmentNodes(node);
+                    }
+                })
                 .usePlugin(GlideImagesPlugin.create(new GlideImagesPlugin.GlideStore() {
                     @NonNull
                     @Override
@@ -375,10 +440,8 @@ public class ActivityNoteEditor extends AppCompatActivity {
         markdownEditText.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
             @Override
             public void afterTextChanged(Editable s) {
                 previewHandler.removeCallbacks(fastPreviewRunnable);
@@ -481,7 +544,6 @@ public class ActivityNoteEditor extends AppCompatActivity {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
             @Override
             public void afterTextChanged(Editable s) {
                 markdownLayout.setErrorEnabled(false);
@@ -497,7 +559,6 @@ public class ActivityNoteEditor extends AppCompatActivity {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
             @Override
             public void afterTextChanged(Editable s) {
                 lastUpdate = System.currentTimeMillis();
@@ -558,8 +619,28 @@ public class ActivityNoteEditor extends AppCompatActivity {
             HideKeyboard(v);
         });
 
+        // Gli allegati sono visibili e modificabili anche in modifica
+        findViewById(R.id.imagesContainer).setVisibility(View.VISIBLE);
+        findViewById(R.id.videosContainer).setVisibility(View.VISIBLE);
+        findViewById(R.id.documentsContainer).setVisibility(View.VISIBLE);
+        View editInfo = findViewById(R.id.editNoteInfo);
+        if (editInfo != null) {
+            editInfo.setVisibility(View.GONE);
+        }
+
         Bundle state = savedInstanceState != null ? savedInstanceState : getIntent().getExtras();
-        if (state == null) return;
+        if (state == null) {
+            applyEditorViewMode(VIEW_MODE_SPLIT, false);
+            refreshAttachmentAdapters();
+            updateMarkdownPreview(markwon, isNightMode);
+            return;
+        }
+
+        int initialMode = state.getInt(EXTRA_VIEW_MODE, VIEW_MODE_SPLIT);
+        if (initialMode != VIEW_MODE_EDITOR && initialMode != VIEW_MODE_PREVIEW && initialMode != VIEW_MODE_SPLIT) {
+            initialMode = VIEW_MODE_SPLIT;
+        }
+        applyEditorViewMode(initialMode, false);
 
         id = state.getString("id", null);
         if (id != null) {
@@ -571,6 +652,9 @@ public class ActivityNoteEditor extends AppCompatActivity {
         subject = state.getString("subject");
         subjectEditText.setText(SharedUtils.GetMatchingString(this, R.array.subject_values, R.array.subject_strings, subject), false);
         school = state.getString("classLevel");
+        if (school == null) {
+            school = state.getString("school");
+        }
         schoolEditText.setText(SharedUtils.GetMatchingString(this, R.array.class_level_values, R.array.class_level_strings, school), false);
 
         String[] tagsArr = state.getStringArray("tags");
@@ -584,18 +668,820 @@ public class ActivityNoteEditor extends AppCompatActivity {
 
         markdownEditText.setText(state.getString("markdown", ""));
 
-        if (id == null) {
-            ArrayList<Uri> savedImages = SharedUtils.GetParcelableArrayList(state, "images", Uri.class);
-            if (savedImages != null) addedImagesAdapter.AddData(savedImages);
-            ArrayList<Uri> savedVideos = SharedUtils.GetParcelableArrayList(state, "videos", Uri.class);
-            if (savedVideos != null) addedVideosAdapter.AddData(savedVideos);
-            ArrayList<Uri> savedDocuments = SharedUtils.GetParcelableArrayList(state, "documents", Uri.class);
-            if (savedDocuments != null) addedDocumentsAdapter.AddData(savedDocuments);
+        if (savedInstanceState != null) {
+            restoreAttachmentState(savedInstanceState);
         } else {
-            findViewById(R.id.imagesContainer).setVisibility(View.GONE);
-            findViewById(R.id.videosContainer).setVisibility(View.GONE);
-            findViewById(R.id.documentsContainer).setVisibility(View.GONE);
-            findViewById(R.id.editNoteInfo).setVisibility(View.VISIBLE);
+            if (id == null) {
+                ArrayList<Uri> savedImages = SharedUtils.GetParcelableArrayList(state, "images", Uri.class);
+                if (savedImages != null) addImagesFromList(savedImages);
+                ArrayList<Uri> savedVideos = SharedUtils.GetParcelableArrayList(state, "videos", Uri.class);
+                if (savedVideos != null) addSimpleAttachments(savedVideos, TYPE_VIDEO, MAX_VIDEOS);
+                ArrayList<Uri> savedDocuments = SharedUtils.GetParcelableArrayList(state, "documents", Uri.class);
+                if (savedDocuments != null) addSimpleAttachments(savedDocuments, TYPE_DOCUMENT, MAX_DOCUMENTS);
+            } else {
+                isNoteContentsLoaded = false;
+                loadExistingNoteContents(false);
+            }
+        }
+
+        if (id != null && !isNoteContentsLoaded && savedInstanceState != null) {
+            loadExistingNoteContents(false);
+        }
+
+        refreshAttachmentAdapters();
+        previewHandler.removeCallbacks(fastPreviewRunnable);
+        updateMarkdownPreview(markwon, isNightMode);
+    }
+
+    private void setupAttachmentAdapters() {
+        ContentUploadAdapter.Listener listener = new ContentUploadAdapter.Listener() {
+            @Override
+            public void onRemoveClicked(@NonNull AttachmentItem item) {
+                handleRemoveAttachment(item);
+            }
+
+            @Override
+            public void onRestoreClicked(@NonNull AttachmentItem item) {
+                handleRestoreAttachment(item);
+            }
+
+            @Override
+            public void onInsertClicked(@NonNull AttachmentItem item) {
+                insertExistingAttachmentIntoMarkdown(item, null, -1, -1);
+            }
+        };
+
+        addedImages = findViewById(R.id.imagesRecyclerView);
+        addedImages.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
+        addedImagesAdapter = new ContentUploadAdapter(this, () -> {
+            if (!canInsertAttachments()) return;
+            if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this)) {
+                pickImages.launch(new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                        .build());
+            } else {
+                pickImagesLegacy.launch("image/*");
+            }
+        }, TYPE_IMAGE, MAX_IMAGES, listener);
+        addedImages.setAdapter(addedImagesAdapter);
+
+        addedVideos = findViewById(R.id.videosRecyclerView);
+        addedVideos.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
+        addedVideosAdapter = new ContentUploadAdapter(this, () -> {
+            if (!canInsertAttachments()) return;
+            if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this)) {
+                pickVideos.launch(new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.VideoOnly.INSTANCE)
+                        .build());
+            } else {
+                pickVideosLegacy.launch("video/*");
+            }
+        }, TYPE_VIDEO, MAX_VIDEOS, listener);
+        addedVideos.setAdapter(addedVideosAdapter);
+
+        addedDocuments = findViewById(R.id.documentsRecyclerView);
+        addedDocuments.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
+        addedDocumentsAdapter = new ContentUploadAdapter(this, () -> {
+            if (!canInsertAttachments()) return;
+            pickDocuments.launch("*/*");
+        }, TYPE_DOCUMENT, MAX_DOCUMENTS, listener);
+        addedDocuments.setAdapter(addedDocumentsAdapter);
+    }
+
+    private void setupImagePasteListener() {
+        ViewCompat.setOnReceiveContentListener(markdownEditText, new String[]{"image/*"}, (view, payload) -> {
+            Pair<ContentInfoCompat, ContentInfoCompat> split =
+                    payload.partition(item -> item.getUri() != null);
+            ContentInfoCompat uriContent = split.first;
+            ContentInfoCompat remaining = split.second;
+
+            // Se negli appunti c'e anche testo, vince il testo e le immagini vengono ignorate
+            if (remaining != null && clipHasText(remaining.getClip())) {
+                return payload;
+            }
+            if (uriContent == null) {
+                return remaining;
+            }
+
+            List<Uri> uris = new ArrayList<>();
+            ClipData clip = uriContent.getClip();
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri uri = clip.getItemAt(i).getUri();
+                if (uri != null) uris.add(uri);
+            }
+
+            if (!uris.isEmpty()) {
+                insertImageFiles(uris, null, -1, -1);
+            }
+            return remaining;
+        });
+    }
+
+    private boolean clipHasText(@NonNull ClipData clip) {
+        for (int i = 0; i < clip.getItemCount(); i++) {
+            CharSequence text = clip.getItemAt(i).getText();
+            if (text != null && text.length() > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean canInsertAttachments() {
+        if (id != null && !isNoteContentsLoaded) {
+            Snackbar.make(sendFab, R.string.error_note_not_loaded, Snackbar.LENGTH_SHORT).show();
+            return false;
+        }
+        return true;
+    }
+
+    // --- Caricamento allegati esistenti in modifica ---
+
+    private void loadExistingNoteContents(boolean overwriteAllFields) {
+        if (id == null || id.isEmpty()) return;
+
+        isNoteContentsLoaded = false;
+        refreshAttachmentAdapters();
+        progressBar.setVisibility(View.VISIBLE);
+        sendFab.setEnabled(false);
+        // showStatusMessage(getString(R.string.note_loading_contents));
+
+        String url = SharedUtils.GetServer(this) + "/api/notes/?id=" + MarkdownAttachments.encodeUriComponent(id);
+        Request.Builder builder = new Request.Builder().url(url).get();
+        String token = AccessTokenUtils.GetAccessToken(this);
+        if (token != null && !token.isEmpty()) {
+            builder.header("authorization", "Bearer " + token);
+        }
+
+        StaticData.getClient().newCall(builder.build()).enqueue(new Callback() {
+            @Override
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    progressBar.setVisibility(View.GONE);
+                    dismissStatusMessage();
+                    Snackbar.make(sendFab, R.string.error_generic_server, Snackbar.LENGTH_INDEFINITE)
+                            .setAction(R.string.action_retry, v -> loadExistingNoteContents(overwriteAllFields))
+                            .show();
+                });
+            }
+
+            @Override
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                boolean ok = response.isSuccessful();
+                String bodyStr = "";
+                try (ResponseBody body = response.body()) {
+                    if (body != null) bodyStr = body.string();
+                }
+
+                JsonNode root = null;
+                if (ok && !bodyStr.isEmpty()) {
+                    try {
+                        root = StaticData.getMapper().readTree(bodyStr);
+                    } catch (Exception ignored) {
+                    }
+                }
+
+                final JsonNode finalRoot = root;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    progressBar.setVisibility(View.GONE);
+                    dismissStatusMessage();
+
+                    if (!ok || finalRoot == null || (finalRoot.has("status") && finalRoot.get("status").asInt() >= 400)) {
+                        Snackbar.make(sendFab, R.string.error_generic_server, Snackbar.LENGTH_INDEFINITE)
+                                .setAction(R.string.action_retry, v -> loadExistingNoteContents(overwriteAllFields))
+                                .show();
+                        return;
+                    }
+
+                    serverContents.clear();
+                    JsonNode contentsNode = finalRoot.get("contents");
+                    if (contentsNode != null && contentsNode.isArray()) {
+                        for (JsonNode entry : contentsNode) {
+                            String type = entry.hasNonNull("type") ? entry.get("type").asText() : null;
+                            String path = entry.hasNonNull("path") ? entry.get("path").asText() : null;
+                            if (type != null && path != null && !path.isEmpty()) {
+                                Content c = new Content();
+                                c.setType(type);
+                                c.setPath(path);
+                                serverContents.add(c);
+                            }
+                        }
+                    }
+
+                    if (overwriteAllFields) {
+                        removedContents.clear();
+                        applyNoteFieldsFromJson(finalRoot, true);
+                    } else {
+                        applyNoteFieldsFromJson(finalRoot, false);
+                    }
+
+                    isNoteContentsLoaded = true;
+                    sendFab.setEnabled(!isUploading && !waitingToSend);
+                    refreshAttachmentAdapters();
+                    scheduleImmediatePreview();
+                });
+            }
+        });
+    }
+
+    private void applyNoteFieldsFromJson(@NonNull JsonNode root, boolean overwrite) {
+        if (overwrite || title.getText().toString().trim().isEmpty()) {
+            if (root.hasNonNull("title")) title.setText(root.get("title").asText());
+        }
+        if (overwrite || description.getText().toString().trim().isEmpty()) {
+            if (root.hasNonNull("description")) description.setText(root.get("description").asText());
+        }
+        if (overwrite || subject == null || subject.isEmpty()) {
+            if (root.hasNonNull("subject")) {
+                subject = root.get("subject").asText();
+                subjectEditText.setText(
+                        SharedUtils.GetMatchingString(this, R.array.subject_values, R.array.subject_strings, subject),
+                        false
+                );
+            }
+        }
+        if (overwrite || school == null || school.isEmpty()) {
+            String schoolVal = root.hasNonNull("school") ? root.get("school").asText()
+                    : (root.hasNonNull("classLevel") ? root.get("classLevel").asText() : null);
+            if (schoolVal != null) {
+                school = schoolVal;
+                schoolEditText.setText(
+                        SharedUtils.GetMatchingString(this, R.array.class_level_values, R.array.class_level_strings, school),
+                        false
+                );
+            }
+        }
+        if (overwrite || tags.getChildCount() == 0) {
+            if (root.has("tags") && root.get("tags").isArray()) {
+                tags.removeAllViews();
+                for (JsonNode tagNode : root.get("tags")) {
+                    String tag = tagNode.asText("").trim();
+                    if (!tag.isEmpty() && tags.getChildCount() < 5) {
+                        addTagChip(tag);
+                    }
+                }
+            }
+        }
+        if (overwrite || markdownEditText.getText().toString().isEmpty()) {
+            if (root.hasNonNull("markdown")) {
+                markdownEditText.setText(root.get("markdown").asText());
+            }
+        }
+    }
+
+    // --- Aggiunta, compressione e rimozione allegati ---
+
+    private void addImagesFromList(@Nullable List<Uri> uris) {
+        if (uris == null || uris.isEmpty() || !canInsertAttachments()) return;
+
+        int available = MAX_IMAGES - countActiveOfType(TYPE_IMAGE);
+        if (available <= 0) {
+            Snackbar.make(sendFab, getString(R.string.error_attachment_limit_reached, MAX_IMAGES), Snackbar.LENGTH_SHORT).show();
+            return;
+        }
+
+        boolean skippedForLimit = uris.size() > available;
+        int limit = Math.min(uris.size(), available);
+        for (int i = 0; i < limit; i++) {
+            Uri uri = uris.get(i);
+            String originalName = safeFilenameFromUri(uri, "image.jpg");
+            AttachmentItem item = AttachmentItem.forPendingImage(uri, originalName, null, null);
+            newImages.add(item);
+            enqueueImageCompression(item);
+        }
+
+        refreshAttachmentAdapters();
+        if (skippedForLimit) {
+            Snackbar.make(sendFab, getString(R.string.error_some_attachments_skipped, MAX_IMAGES), Snackbar.LENGTH_SHORT).show();
+        }
+    }
+
+    private void onInlineImagesPicked(@Nullable List<Uri> uris) {
+        String alt = pendingInlineAltText;
+        int start = pendingInlineStart;
+        int end = pendingInlineEnd;
+        pendingInlineAltText = null;
+        pendingInlineStart = -1;
+        pendingInlineEnd = -1;
+
+        if (uris != null && !uris.isEmpty()) {
+            insertImageFiles(uris, alt, start, end);
+        }
+    }
+
+    private void insertImageFiles(@NonNull List<Uri> uris,
+                                  @Nullable String customAlt,
+                                  int insertStart,
+                                  int insertEnd) {
+        if (!canInsertAttachments()) return;
+
+        List<Uri> validUris = new ArrayList<>();
+        boolean rejectedNonImageOrSvg = false;
+        for (Uri uri : uris) {
+            String name = safeFilenameFromUri(uri, "image");
+            String mime = ImageCompressor.resolveMimeType(getContentResolver(), uri, name);
+            if (!ImageCompressor.isImage(mime, name) || ImageCompressor.isSvg(mime, name)) {
+                rejectedNonImageOrSvg = true;
+            } else {
+                validUris.add(uri);
+            }
+        }
+
+        if (rejectedNonImageOrSvg) {
+            Snackbar.make(sendFab, R.string.error_inline_images_only, Snackbar.LENGTH_LONG).show();
+        }
+        if (validUris.isEmpty()) return;
+
+        int available = MAX_IMAGES - countActiveOfType(TYPE_IMAGE);
+        if (available <= 0) {
+            Snackbar.make(sendFab, getString(R.string.error_attachment_limit_reached, MAX_IMAGES), Snackbar.LENGTH_SHORT).show();
+            return;
+        }
+
+        boolean skippedForLimit = validUris.size() > available;
+        int limit = Math.min(validUris.size(), available);
+
+        Editable editable = markdownEditText.getText();
+        int selStart = insertStart >= 0 ? Math.min(insertStart, editable.length())
+                : Math.max(0, markdownEditText.getSelectionStart());
+        int selEnd = insertEnd >= 0 ? Math.min(insertEnd, editable.length())
+                : Math.max(selStart, markdownEditText.getSelectionEnd());
+        if (selStart > selEnd) {
+            int tmp = selStart;
+            selStart = selEnd;
+            selEnd = tmp;
+        }
+
+        String cleanedCustomAlt = customAlt != null ? MarkdownAttachments.altText(customAlt) : "";
+        int cursor = selStart;
+        boolean replacedSelection = false;
+
+        for (int i = 0; i < limit; i++) {
+            Uri uri = validUris.get(i);
+            String originalName = safeFilenameFromUri(uri, "image.jpg");
+            String altForPlaceholder = !cleanedCustomAlt.isEmpty()
+                    ? cleanedCustomAlt
+                    : MarkdownAttachments.altText(MarkdownAttachments.fileBaseName(originalName));
+            if (altForPlaceholder.isEmpty()) {
+                altForPlaceholder = MarkdownAttachments.altText(getString(R.string.uploading_image_placeholder));
+            }
+
+            int placeholderId = ++uploadPlaceholderCounter;
+            String placeholder = "![" + altForPlaceholder + "](#uploading-" + placeholderId + ")";
+
+            int replaceEnd = replacedSelection ? cursor : selEnd;
+            cursor = insertBlockAtRange(editable, cursor, replaceEnd, placeholder);
+            replacedSelection = true;
+
+            AttachmentItem item = AttachmentItem.forPendingImage(
+                    uri, originalName, placeholder, !cleanedCustomAlt.isEmpty() ? cleanedCustomAlt : null
+            );
+            newImages.add(item);
+            enqueueImageCompression(item);
+        }
+
+        markdownEditText.setSelection(Math.min(cursor, editable.length()));
+        refreshAttachmentAdapters();
+        scheduleImmediatePreview();
+
+        if (skippedForLimit) {
+            Snackbar.make(sendFab, getString(R.string.error_some_attachments_skipped, MAX_IMAGES), Snackbar.LENGTH_SHORT).show();
+        }
+    }
+
+    private void enqueueImageCompression(@NonNull AttachmentItem item) {
+        pendingCompressions++;
+        final String mime = item.sourceUri != null
+                ? ImageCompressor.resolveMimeType(getContentResolver(), item.sourceUri, item.originalName)
+                : null;
+
+        compressionExecutor.execute(() -> {
+            ImageCompressor.Result result = null;
+            if (!item.cancelled && item.sourceUri != null) {
+                result = ImageCompressor.prepare(
+                        getApplicationContext(),
+                        item.sourceUri,
+                        item.originalName,
+                        mime,
+                        () -> item.cancelled || isFinishing() || isDestroyed()
+                );
+            }
+
+            final ImageCompressor.Result finalResult = result;
+            runOnUiThread(() -> {
+                pendingCompressions = Math.max(0, pendingCompressions - 1);
+
+                if (isFinishing() || isDestroyed()) {
+                    if (finalResult != null) ImageCompressor.deleteQuietly(finalResult.file);
+                    checkPendingCompressionsComplete();
+                    return;
+                }
+
+                if (item.cancelled || !newImages.contains(item)) {
+                    if (finalResult != null) ImageCompressor.deleteQuietly(finalResult.file);
+                    checkPendingCompressionsComplete();
+                    return;
+                }
+
+                if (finalResult == null) {
+                    newImages.remove(item);
+                    if (item.placeholderText != null) {
+                        removeExactPlaceholderBlock(markdownEditText.getText(), item.placeholderText);
+                    }
+                    invalidImagesInBatch++;
+                    refreshAttachmentAdapters();
+                    scheduleImmediatePreview();
+                    checkPendingCompressionsComplete();
+                    return;
+                }
+
+                // Assegnazione del nome definitivo sul main thread (evita race condition)
+                Set<String> used = collectUsedNames(item);
+                String uniqueFinalName = MarkdownAttachments.uniqueName(finalResult.fileName, used);
+
+                item.cacheFile = finalResult.file;
+                item.sourceUri = Uri.fromFile(finalResult.file);
+                item.fileName = uniqueFinalName;
+                item.mimeType = finalResult.mimeType;
+                item.sizeBytes = finalResult.sizeBytes;
+                item.ready = true;
+
+                if (item.placeholderText != null) {
+                    String alt = item.customAltText != null && !item.customAltText.isEmpty()
+                            ? MarkdownAttachments.altText(item.customAltText)
+                            : MarkdownAttachments.altText(MarkdownAttachments.fileBaseName(item.originalName));
+                    String replacement = "![" + alt + "](" + MarkdownAttachments.attachmentReference(uniqueFinalName) + ")";
+                    replaceExactPlaceholder(markdownEditText.getText(), item.placeholderText, replacement);
+                    item.placeholderText = null;
+                }
+
+                refreshAttachmentAdapters();
+                scheduleImmediatePreview();
+                checkPendingCompressionsComplete();
+            });
+        });
+    }
+
+    private void checkPendingCompressionsComplete() {
+        if (pendingCompressions > 0) return;
+
+        if (invalidImagesInBatch > 0) {
+            invalidImagesInBatch = 0;
+            Snackbar.make(sendFab, R.string.error_invalid_images_skipped, Snackbar.LENGTH_LONG).show();
+        }
+
+        if (waitingToSend) {
+            waitingToSend = false;
+            if (Validate()) {
+                sendNoteInternal();
+            } else {
+                progressBar.setVisibility(View.GONE);
+                sendFab.setEnabled(true);
+                dismissStatusMessage();
+            }
+        }
+    }
+
+    private void addSimpleAttachments(@Nullable List<Uri> uris, @NonNull String type, int maxCount) {
+        if (uris == null || uris.isEmpty() || !canInsertAttachments()) return;
+
+        List<AttachmentItem> targetList = getNewListForType(type);
+        int available = maxCount - countActiveOfType(type);
+        if (available <= 0) {
+            Snackbar.make(sendFab, getString(R.string.error_attachment_limit_reached, maxCount), Snackbar.LENGTH_SHORT).show();
+            return;
+        }
+
+        boolean skippedForLimit = uris.size() > available;
+        int limit = Math.min(uris.size(), available);
+        for (int i = 0; i < limit; i++) {
+            Uri uri = uris.get(i);
+            String fallback = TYPE_VIDEO.equals(type) ? "video.mp4" : "documento";
+            String originalName = safeFilenameFromUri(uri, fallback);
+            String mime = ImageCompressor.resolveMimeType(getContentResolver(), uri, originalName);
+            String unique = MarkdownAttachments.uniqueName(originalName, collectUsedNames(null));
+            targetList.add(AttachmentItem.forReadyNew(type, uri, null, originalName, unique, mime, -1L));
+        }
+
+        refreshAttachmentAdapters();
+        if (skippedForLimit) {
+            Snackbar.make(sendFab, getString(R.string.error_some_attachments_skipped, maxCount), Snackbar.LENGTH_SHORT).show();
+        }
+    }
+
+    private void handleRemoveAttachment(@NonNull AttachmentItem item) {
+        if (item.isServerItem) {
+            String md = markdownEditText.getText().toString();
+            if (MarkdownAttachments.isAttachmentReferenced(md, item.fileName)) {
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.dialog_remove_attachment_title)
+                        .setMessage(getString(R.string.dialog_remove_attachment_message, item.fileName))
+                        .setIcon(R.drawable.delete_24px)
+                        .setPositiveButton(R.string.action_remove, (d, w) -> {
+                            removedContents.add(item.fileName);
+                            refreshAttachmentAdapters();
+                            scheduleImmediatePreview();
+                        })
+                        .setNegativeButton(R.string.action_cancel, (d, w) -> d.dismiss())
+                        .show();
+            } else {
+                removedContents.add(item.fileName);
+                refreshAttachmentAdapters();
+                scheduleImmediatePreview();
+            }
+            return;
+        }
+
+        item.cancelled = true;
+        if (item.placeholderText != null) {
+            removeExactPlaceholderBlock(markdownEditText.getText(), item.placeholderText);
+        }
+        ImageCompressor.deleteQuietly(item.cacheFile);
+        getNewListForType(item.type).remove(item);
+        refreshAttachmentAdapters();
+        if (TYPE_IMAGE.equals(item.type)) {
+            scheduleImmediatePreview();
+        }
+    }
+
+    private void handleRestoreAttachment(@NonNull AttachmentItem item) {
+        if (!item.isServerItem || !removedContents.contains(item.fileName)) return;
+
+        int max = getMaxForType(item.type);
+        if (countActiveOfType(item.type) >= max) {
+            Snackbar.make(sendFab, getString(R.string.error_attachment_limit_reached, max), Snackbar.LENGTH_SHORT).show();
+            return;
+        }
+
+        removedContents.remove(item.fileName);
+        refreshAttachmentAdapters();
+        scheduleImmediatePreview();
+    }
+
+    private void insertExistingAttachmentIntoMarkdown(@NonNull AttachmentItem item,
+                                                      @Nullable String customAlt,
+                                                      int insertStart,
+                                                      int insertEnd) {
+        if (!item.canInsertIntoText()) return;
+
+        Editable editable = markdownEditText.getText();
+        int start = insertStart >= 0 ? Math.min(insertStart, editable.length())
+                : Math.max(0, markdownEditText.getSelectionStart());
+        int end = insertEnd >= 0 ? Math.min(insertEnd, editable.length())
+                : Math.max(start, markdownEditText.getSelectionEnd());
+        if (start > end) {
+            int tmp = start;
+            start = end;
+            end = tmp;
+        }
+
+        String alt = customAlt != null && !customAlt.trim().isEmpty()
+                ? MarkdownAttachments.altText(customAlt)
+                : MarkdownAttachments.altText(MarkdownAttachments.fileBaseName(item.fileName));
+        String ref = MarkdownAttachments.attachmentReference(item.fileName);
+        String block = TYPE_IMAGE.equals(item.type)
+                ? "![" + alt + "](" + ref + ")"
+                : "[" + alt + "](" + ref + ")";
+
+        int cursor = insertBlockAtRange(editable, start, end, block);
+        markdownEditText.setSelection(Math.min(cursor, editable.length()));
+        scheduleImmediatePreview();
+    }
+
+    private int insertBlockAtRange(@NonNull Editable editable, int start, int end, @NonNull String block) {
+        String prefix = "";
+        if (start > 0) {
+            if (start >= 2 && editable.charAt(start - 1) == '\n' && editable.charAt(start - 2) == '\n') {
+                prefix = "";
+            } else if (editable.charAt(start - 1) == '\n') {
+                prefix = "\n";
+            } else {
+                prefix = "\n\n";
+            }
+        }
+
+        String suffix = "";
+        if (end < editable.length()) {
+            if (end + 1 < editable.length() && editable.charAt(end) == '\n' && editable.charAt(end + 1) == '\n') {
+                suffix = "";
+            } else if (editable.charAt(end) == '\n') {
+                suffix = "\n";
+            } else {
+                suffix = "\n\n";
+            }
+        }
+
+        String full = prefix + block + suffix;
+        editable.replace(start, end, full);
+        return start + prefix.length() + block.length();
+    }
+
+    private void replaceExactPlaceholder(@NonNull Editable editable,
+                                         @NonNull String placeholder,
+                                         @NonNull String replacement) {
+        int idx = editable.toString().indexOf(placeholder);
+        if (idx >= 0) {
+            editable.replace(idx, idx + placeholder.length(), replacement);
+        }
+    }
+
+    private void removeExactPlaceholderBlock(@NonNull Editable editable, @NonNull String placeholder) {
+        Matcher m = Pattern.compile("(?:\\n\\n)?" + Pattern.quote(placeholder)).matcher(editable.toString());
+        if (m.find()) {
+            editable.replace(m.start(), m.end(), "");
+        }
+    }
+
+    private int countActiveOfType(@NonNull String type) {
+        int count = getNewListForType(type).size();
+        for (Content c : serverContents) {
+            if (type.equals(c.getType()) && !removedContents.contains(c.getPath())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private int getMaxForType(@NonNull String type) {
+        if (TYPE_IMAGE.equals(type)) return MAX_IMAGES;
+        if (TYPE_VIDEO.equals(type)) return MAX_VIDEOS;
+        return MAX_DOCUMENTS;
+    }
+
+    @NonNull
+    private List<AttachmentItem> getNewListForType(@NonNull String type) {
+        if (TYPE_IMAGE.equals(type)) return newImages;
+        if (TYPE_VIDEO.equals(type)) return newVideos;
+        return newDocuments;
+    }
+
+    @NonNull
+    private Set<String> collectUsedNames(@Nullable AttachmentItem exclude) {
+        Set<String> used = new HashSet<>();
+        for (Content c : serverContents) {
+            if (c.getPath() != null) {
+                used.add(c.getPath().toLowerCase(Locale.ROOT));
+            }
+        }
+        for (AttachmentItem img : newImages) {
+            if (img != exclude && img.ready && img.fileName != null) {
+                used.add(img.fileName.toLowerCase(Locale.ROOT));
+            }
+        }
+        for (AttachmentItem vid : newVideos) {
+            if (vid != exclude && vid.fileName != null) {
+                used.add(vid.fileName.toLowerCase(Locale.ROOT));
+            }
+        }
+        for (AttachmentItem doc : newDocuments) {
+            if (doc != exclude && doc.fileName != null) {
+                used.add(doc.fileName.toLowerCase(Locale.ROOT));
+            }
+        }
+        return used;
+    }
+
+    private void refreshAttachmentAdapters() {
+        boolean enabled = (id == null) || isNoteContentsLoaded;
+        refreshSingleAdapter(addedImagesAdapter, TYPE_IMAGE, enabled);
+        refreshSingleAdapter(addedVideosAdapter, TYPE_VIDEO, enabled);
+        refreshSingleAdapter(addedDocumentsAdapter, TYPE_DOCUMENT, enabled);
+    }
+
+    private void refreshSingleAdapter(@NonNull ContentUploadAdapter adapter,
+                                      @NonNull String type,
+                                      boolean addEnabled) {
+        List<AttachmentItem> combined = new ArrayList<>();
+        for (Content c : serverContents) {
+            if (type.equals(c.getType())) {
+                combined.add(AttachmentItem.forServer(c, removedContents.contains(c.getPath())));
+            }
+        }
+        combined.addAll(getNewListForType(type));
+        adapter.setNoteId(id);
+        adapter.setAddEnabled(addEnabled);
+        adapter.setItems(combined);
+    }
+
+    @NonNull
+    private String safeFilenameFromUri(@NonNull Uri uri, @NonNull String fallback) {
+        String name = SharedUtils.GetFilenameFromURI(this, uri);
+        return (name != null && !name.trim().isEmpty()) ? name.trim() : fallback;
+    }
+
+    // --- Anteprima Markdown: risoluzione allegati e segnaposto ---
+
+    private void transformAttachmentNodes(@NonNull Node root) {
+        List<Image> uploadPlaceholders = new ArrayList<>();
+        root.accept(new AbstractVisitor() {
+            @Override
+            public void visit(@NonNull Image image) {
+                String dest = image.getDestination();
+                if (MarkdownAttachments.isUploadPlaceholderDestination(dest)) {
+                    uploadPlaceholders.add(image);
+                    return;
+                }
+                String resolved = resolvePreviewAttachment(dest);
+                if (resolved != null) {
+                    image.setDestination(resolved);
+                }
+            }
+
+            @Override
+            public void visit(@NonNull Link link) {
+                String resolved = resolvePreviewAttachment(link.getDestination());
+                if (resolved != null) {
+                    link.setDestination(resolved);
+                }
+                visitChildren(link);
+            }
+        });
+
+        for (Image placeholder : uploadPlaceholders) {
+            String alt = extractPlainText(placeholder);
+            String display = alt.isEmpty() ? getString(R.string.uploading_image_placeholder) : alt;
+            placeholder.insertBefore(new Text(display));
+            placeholder.unlink();
+        }
+    }
+
+    @Nullable
+    private String resolvePreviewAttachment(@Nullable String href) {
+        String name = MarkdownAttachments.attachmentName(href);
+        if (name == null) return null;
+
+        for (AttachmentItem img : newImages) {
+            if (img.ready && !img.cancelled && name.equals(img.fileName) && img.sourceUri != null) {
+                return img.sourceUri.toString();
+            }
+        }
+
+        if (id != null && !removedContents.contains(name)) {
+            for (Content c : serverContents) {
+                if (name.equals(c.getPath())) {
+                    return MarkdownAttachments.contentUrl(SharedUtils.GetServer(this), id, c.getPath());
+                }
+            }
+        }
+
+        return null;
+    }
+
+    @NonNull
+    private String extractPlainText(@NonNull Node parent) {
+        StringBuilder sb = new StringBuilder();
+        parent.accept(new AbstractVisitor() {
+            @Override
+            public void visit(@NonNull Text text) {
+                sb.append(text.getLiteral());
+            }
+        });
+        return sb.toString().trim();
+    }
+
+    private void scheduleImmediatePreview() {
+        if (markwon == null) return;
+        previewHandler.removeCallbacks(fastPreviewRunnable);
+        updateMarkdownPreview(markwon, isNightMode);
+    }
+
+    // --- Modalita vista / Chip / Lifecycle ---
+
+    private void applyEditorViewMode(int mode, boolean fromToggle) {
+        currentViewMode = mode;
+
+        if (!fromToggle) {
+            int buttonId;
+            if (mode == VIEW_MODE_EDITOR) {
+                buttonId = R.id.btnModeEditor;
+            } else if (mode == VIEW_MODE_PREVIEW) {
+                buttonId = R.id.btnModePreview;
+            } else {
+                buttonId = R.id.btnModeSplit;
+            }
+            if (editorViewModeToggle.getCheckedButtonId() != buttonId) {
+                editorViewModeToggle.check(buttonId);
+            }
+        }
+
+        if (mode == VIEW_MODE_EDITOR) {
+            markdownLayout.setVisibility(View.VISIBLE);
+            previewCard.setVisibility(View.GONE);
+            editorToolbarContainer.setVisibility(markdownEditText.hasFocus() ? View.VISIBLE : View.GONE);
+        } else if (mode == VIEW_MODE_PREVIEW) {
+            if (markdownEditText.hasFocus()) {
+                markdownEditText.clearFocus();
+                HideKeyboard(markdownEditText);
+            }
+            editorToolbarContainer.setVisibility(View.GONE);
+            markdownLayout.setVisibility(View.GONE);
+            previewCard.setVisibility(View.VISIBLE);
+        } else {
+            markdownLayout.setVisibility(View.VISIBLE);
+            previewCard.setVisibility(View.VISIBLE);
+            editorToolbarContainer.setVisibility(markdownEditText.hasFocus() ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -611,6 +1497,16 @@ public class ActivityNoteEditor extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         previewHandler.removeCallbacksAndMessages(null);
+        compressionExecutor.shutdownNow();
+        if (isFinishing() && !isChangingConfigurations()) {
+            cleanupAllCacheFiles();
+        }
+    }
+
+    private void cleanupAllCacheFiles() {
+        for (AttachmentItem item : newImages) ImageCompressor.deleteQuietly(item.cacheFile);
+        for (AttachmentItem item : newVideos) ImageCompressor.deleteQuietly(item.cacheFile);
+        for (AttachmentItem item : newDocuments) ImageCompressor.deleteQuietly(item.cacheFile);
     }
 
     @Override
@@ -622,6 +1518,7 @@ public class ActivityNoteEditor extends AppCompatActivity {
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
+        outState.putInt(EXTRA_VIEW_MODE, currentViewMode);
         outState.putString("id", id);
         outState.putString("title", title.getText().toString());
         outState.putString("description", description.getText().toString());
@@ -634,11 +1531,114 @@ public class ActivityNoteEditor extends AppCompatActivity {
         }
         outState.putStringArray("tags", tagStrings);
 
-        outState.putString("markdown", markdownEditText.getText().toString());
-        outState.putParcelableArrayList("images", addedImagesAdapter.contents);
-        outState.putParcelableArrayList("videos", addedVideosAdapter.contents);
-        outState.putParcelableArrayList("documents", addedDocumentsAdapter.contents);
+        outState.putString("markdown", MarkdownAttachments.withoutUploadPlaceholders(markdownEditText.getText().toString()));
+        outState.putBoolean("isNoteContentsLoaded", isNoteContentsLoaded);
+
+        ArrayList<String> serverTypes = new ArrayList<>(serverContents.size());
+        ArrayList<String> serverPaths = new ArrayList<>(serverContents.size());
+        for (Content c : serverContents) {
+            serverTypes.add(c.getType());
+            serverPaths.add(c.getPath());
+        }
+        outState.putStringArrayList("serverContentTypes", serverTypes);
+        outState.putStringArrayList("serverContentPaths", serverPaths);
+
+        outState.putStringArrayList("removedContents", new ArrayList<>(removedContents));
+        outState.putInt("uploadPlaceholderCounter", uploadPlaceholderCounter);
+        outState.putString("pendingInlineAltText", pendingInlineAltText);
+        outState.putInt("pendingInlineStart", pendingInlineStart);
+        outState.putInt("pendingInlineEnd", pendingInlineEnd);
+
+        saveReadyItems(outState, "saved_new_images", newImages);
+        saveReadyItems(outState, "saved_new_videos", newVideos);
+        saveReadyItems(outState, "saved_new_documents", newDocuments);
     }
+
+    private void saveReadyItems(@NonNull Bundle outState, @NonNull String keyPrefix, @NonNull List<AttachmentItem> list) {
+        ArrayList<String> uris = new ArrayList<>();
+        ArrayList<String> cachePaths = new ArrayList<>();
+        ArrayList<String> originalNames = new ArrayList<>();
+        ArrayList<String> finalNames = new ArrayList<>();
+        ArrayList<String> mimes = new ArrayList<>();
+        long[] sizes = new long[list.size()];
+        int count = 0;
+
+        for (AttachmentItem item : list) {
+            if (!item.ready || item.cancelled || item.sourceUri == null) continue;
+            uris.add(item.sourceUri.toString());
+            cachePaths.add(item.cacheFile != null ? item.cacheFile.getAbsolutePath() : "");
+            originalNames.add(item.originalName);
+            finalNames.add(item.fileName);
+            mimes.add(item.mimeType != null ? item.mimeType : "");
+            sizes[count++] = item.sizeBytes;
+        }
+
+        long[] trimmedSizes = new long[count];
+        System.arraycopy(sizes, 0, trimmedSizes, 0, count);
+
+        outState.putStringArrayList(keyPrefix + "_uris", uris);
+        outState.putStringArrayList(keyPrefix + "_cache", cachePaths);
+        outState.putStringArrayList(keyPrefix + "_orig", originalNames);
+        outState.putStringArrayList(keyPrefix + "_names", finalNames);
+        outState.putStringArrayList(keyPrefix + "_mimes", mimes);
+        outState.putLongArray(keyPrefix + "_sizes", trimmedSizes);
+    }
+
+    private void restoreAttachmentState(@NonNull Bundle savedInstanceState) {
+        isNoteContentsLoaded = savedInstanceState.getBoolean("isNoteContentsLoaded", id == null);
+        uploadPlaceholderCounter = savedInstanceState.getInt("uploadPlaceholderCounter", 0);
+        pendingInlineAltText = savedInstanceState.getString("pendingInlineAltText", null);
+        pendingInlineStart = savedInstanceState.getInt("pendingInlineStart", -1);
+        pendingInlineEnd = savedInstanceState.getInt("pendingInlineEnd", -1);
+
+        ArrayList<String> serverTypes = savedInstanceState.getStringArrayList("serverContentTypes");
+        ArrayList<String> serverPaths = savedInstanceState.getStringArrayList("serverContentPaths");
+        if (serverTypes != null && serverPaths != null && serverTypes.size() == serverPaths.size()) {
+            serverContents.clear();
+            for (int i = 0; i < serverTypes.size(); i++) {
+                Content c = new Content();
+                c.setType(serverTypes.get(i));
+                c.setPath(serverPaths.get(i));
+                serverContents.add(c);
+            }
+        }
+
+        ArrayList<String> restoredRemoved = savedInstanceState.getStringArrayList("removedContents");
+        if (restoredRemoved != null) {
+            removedContents.clear();
+            removedContents.addAll(restoredRemoved);
+        }
+
+        restoreReadyItems(savedInstanceState, "saved_new_images", TYPE_IMAGE, newImages);
+        restoreReadyItems(savedInstanceState, "saved_new_videos", TYPE_VIDEO, newVideos);
+        restoreReadyItems(savedInstanceState, "saved_new_documents", TYPE_DOCUMENT, newDocuments);
+    }
+
+    private void restoreReadyItems(@NonNull Bundle state,
+                                   @NonNull String keyPrefix,
+                                   @NonNull String type,
+                                   @NonNull List<AttachmentItem> target) {
+        ArrayList<String> uris = state.getStringArrayList(keyPrefix + "_uris");
+        ArrayList<String> cachePaths = state.getStringArrayList(keyPrefix + "_cache");
+        ArrayList<String> originalNames = state.getStringArrayList(keyPrefix + "_orig");
+        ArrayList<String> finalNames = state.getStringArrayList(keyPrefix + "_names");
+        ArrayList<String> mimes = state.getStringArrayList(keyPrefix + "_mimes");
+        long[] sizes = state.getLongArray(keyPrefix + "_sizes");
+
+        if (uris == null || cachePaths == null || originalNames == null || finalNames == null || mimes == null || sizes == null) {
+            return;
+        }
+        for (int i = 0; i < uris.size(); i++) {
+            String cp = cachePaths.get(i);
+            File cacheFile = (cp != null && !cp.isEmpty()) ? new File(cp) : null;
+            if (cacheFile != null && !cacheFile.exists()) continue;
+            Uri uri = Uri.parse(uris.get(i));
+            String mime = mimes.get(i).isEmpty() ? null : mimes.get(i);
+            target.add(AttachmentItem.forReadyNew(type, uri, cacheFile, originalNames.get(i), finalNames.get(i), mime, sizes[i]));
+        }
+    }
+
+    // --- Helper editor Markdown ---
 
     private void HideKeyboard(View v) {
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -682,7 +1682,7 @@ public class ActivityNoteEditor extends AppCompatActivity {
 
     private void InsertHeader(int count) {
         Editable editable = markdownEditText.getText();
-        int headerStartPos = FindPrevCharIndex('\n', editable, markdownEditText.getSelectionStart()) + 1;
+        int headerStartPos = FindPrevCharIndex('\n', editable, Math.max(0, markdownEditText.getSelectionStart())) + 1;
         int existingHeaderEnd = headerStartPos;
         boolean headerStartFound = false;
 
@@ -708,8 +1708,8 @@ public class ActivityNoteEditor extends AppCompatActivity {
 
     private void Decorate(String chars) {
         Editable editable = markdownEditText.getText();
-        int selStart = markdownEditText.getSelectionStart();
-        int selEnd = markdownEditText.getSelectionEnd();
+        int selStart = Math.max(0, markdownEditText.getSelectionStart());
+        int selEnd = Math.max(0, markdownEditText.getSelectionEnd());
 
         if (selEnd != selStart) {
             int boundStart = Math.min(selStart, selEnd);
@@ -738,7 +1738,7 @@ public class ActivityNoteEditor extends AppCompatActivity {
 
     private void InsertUList(View v) {
         Editable editable = markdownEditText.getText();
-        int headerStartPos = FindPrevCharIndex('\n', editable, markdownEditText.getSelectionStart()) + 1;
+        int headerStartPos = FindPrevCharIndex('\n', editable, Math.max(0, markdownEditText.getSelectionStart())) + 1;
         editable.insert(headerStartPos, "- ");
     }
 
@@ -746,7 +1746,7 @@ public class ActivityNoteEditor extends AppCompatActivity {
 
     private void InsertOList(View v) {
         Editable editable = markdownEditText.getText();
-        int headerStartPos = FindPrevCharIndex('\n', editable, markdownEditText.getSelectionStart()) + 1;
+        int headerStartPos = FindPrevCharIndex('\n', editable, Math.max(0, markdownEditText.getSelectionStart())) + 1;
         int prevLineStartPos = FindPrevCharIndex('\n', editable, headerStartPos - 1) + 1;
         int num = 1;
 
@@ -763,28 +1763,89 @@ public class ActivityNoteEditor extends AppCompatActivity {
     }
 
     private void InsertImage(View v) {
+        final int savedStart = Math.max(0, markdownEditText.getSelectionStart());
+        final int savedEnd = Math.max(savedStart, markdownEditText.getSelectionEnd());
         HideKeyboard(v);
-        View layout = LayoutInflater.from(this).inflate(R.layout.dialog_insert_image, null);
 
+        View layout = LayoutInflater.from(this).inflate(R.layout.dialog_insert_image, null);
         EditText altEditText = layout.findViewById(R.id.alt_text_edittext);
         EditText urlEditText = layout.findViewById(R.id.url_edittext);
+        MaterialButton pickFileBtn = layout.findViewById(R.id.btn_pick_image_file);
+        MaterialButton pickExistingBtn = layout.findViewById(R.id.btn_pick_existing_attachment);
 
-        new MaterialAlertDialogBuilder(this)
+        boolean canInsert = (id == null) || isNoteContentsLoaded;
+        List<AttachmentItem> availableImages = getInsertableImages();
+
+        pickFileBtn.setEnabled(canInsert);
+        pickExistingBtn.setEnabled(canInsert && !availableImages.isEmpty());
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setView(layout)
                 .setTitle(R.string.action_insert_image)
                 .setIcon(R.drawable.format_image_24px)
                 .setPositiveButton(R.string.action_insert, (dialogInterface, which) -> {
-                    String toInsert = String.format("![%1$s](%2$s)", altEditText.getText(), urlEditText.getText());
-                    markdownEditText.getText().replace(
-                            markdownEditText.getSelectionStart(),
-                            markdownEditText.getSelectionEnd(),
-                            toInsert,
-                            0,
-                            toInsert.length()
-                    );
+                    String url = urlEditText.getText().toString().trim();
+                    if (url.isEmpty()) return;
+                    String alt = MarkdownAttachments.altText(altEditText.getText().toString());
+                    String toInsert = String.format("![%1$s](%2$s)", alt, url);
+                    Editable editable = markdownEditText.getText();
+                    int s = Math.min(savedStart, editable.length());
+                    int e = Math.min(savedEnd, editable.length());
+                    editable.replace(s, e, toInsert, 0, toInsert.length());
                 })
                 .setNegativeButton(R.string.action_cancel, (dialogInterface, which) -> dialogInterface.cancel())
-                .show();
+                .create();
+
+        pickFileBtn.setOnClickListener(btn -> {
+            if (!canInsertAttachments()) return;
+            pendingInlineAltText = altEditText.getText().toString();
+            pendingInlineStart = savedStart;
+            pendingInlineEnd = savedEnd;
+            dialog.dismiss();
+
+            if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this)) {
+                pickInlineImages.launch(new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                        .build());
+            } else {
+                pickInlineImagesLegacy.launch("image/*");
+            }
+        });
+
+        pickExistingBtn.setOnClickListener(btn -> {
+            if (!canInsertAttachments() || availableImages.isEmpty()) return;
+            String customAlt = altEditText.getText().toString();
+            dialog.dismiss();
+
+            String[] labels = new String[availableImages.size()];
+            for (int i = 0; i < availableImages.size(); i++) {
+                labels[i] = availableImages.get(i).fileName;
+            }
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.dialog_pick_existing_image_title)
+                    .setItems(labels, (d, which) ->
+                            insertExistingAttachmentIntoMarkdown(availableImages.get(which), customAlt, savedStart, savedEnd))
+                    .setNegativeButton(R.string.action_cancel, (d, w) -> d.dismiss())
+                    .show();
+        });
+
+        dialog.show();
+    }
+
+    @NonNull
+    private List<AttachmentItem> getInsertableImages() {
+        List<AttachmentItem> result = new ArrayList<>();
+        for (Content c : serverContents) {
+            if (TYPE_IMAGE.equals(c.getType()) && !removedContents.contains(c.getPath())) {
+                result.add(AttachmentItem.forServer(c, false));
+            }
+        }
+        for (AttachmentItem img : newImages) {
+            if (img.canInsertIntoText()) {
+                result.add(img);
+            }
+        }
+        return result;
     }
 
     private void InsertLink(View v) {
@@ -800,13 +1861,9 @@ public class ActivityNoteEditor extends AppCompatActivity {
                 .setIcon(R.drawable.format_link_24px)
                 .setPositiveButton(R.string.action_insert, (dialogInterface, which) -> {
                     String toInsert = String.format("[%1$s](%2$s)", showedTextEditText.getText(), urlEditText.getText());
-                    markdownEditText.getText().replace(
-                            markdownEditText.getSelectionStart(),
-                            markdownEditText.getSelectionEnd(),
-                            toInsert,
-                            0,
-                            toInsert.length()
-                    );
+                    int s = Math.max(0, markdownEditText.getSelectionStart());
+                    int e = Math.max(s, markdownEditText.getSelectionEnd());
+                    markdownEditText.getText().replace(s, e, toInsert, 0, toInsert.length());
                 })
                 .setNegativeButton(R.string.action_cancel, (dialogInterface, which) -> dialogInterface.cancel())
                 .show();
@@ -814,7 +1871,7 @@ public class ActivityNoteEditor extends AppCompatActivity {
 
     private void InsertQuotationBlock(View v) {
         Editable editable = markdownEditText.getText();
-        int headerStartPos = FindPrevCharIndex('\n', editable, markdownEditText.getSelectionStart()) + 1;
+        int headerStartPos = FindPrevCharIndex('\n', editable, Math.max(0, markdownEditText.getSelectionStart())) + 1;
         editable.insert(headerStartPos, "> ");
     }
 
@@ -837,13 +1894,9 @@ public class ActivityNoteEditor extends AppCompatActivity {
                 .setIcon(R.drawable.format_code_24px)
                 .setPositiveButton(R.string.action_insert, (dialogInterface, which) -> {
                     String toInsert = String.format("\n```%1$s\n\n```\n", adapter.getItemValue(selected));
-                    markdownEditText.getText().replace(
-                            markdownEditText.getSelectionStart(),
-                            markdownEditText.getSelectionEnd(),
-                            toInsert,
-                            0,
-                            toInsert.length()
-                    );
+                    int s = Math.max(0, markdownEditText.getSelectionStart());
+                    int e = Math.max(s, markdownEditText.getSelectionEnd());
+                    markdownEditText.getText().replace(s, e, toInsert, 0, toInsert.length());
                 })
                 .setNegativeButton(R.string.action_cancel, (dialogInterface, which) -> dialogInterface.cancel())
                 .show();
@@ -891,13 +1944,9 @@ public class ActivityNoteEditor extends AppCompatActivity {
                     }
                     toInsert.append("\n");
 
-                    markdownEditText.getText().replace(
-                            markdownEditText.getSelectionStart(),
-                            markdownEditText.getSelectionEnd(),
-                            toInsert.toString(),
-                            0,
-                            toInsert.length()
-                    );
+                    int s = Math.max(0, markdownEditText.getSelectionStart());
+                    int e = Math.max(s, markdownEditText.getSelectionEnd());
+                    markdownEditText.getText().replace(s, e, toInsert.toString(), 0, toInsert.length());
                 })
                 .setNegativeButton(R.string.action_cancel, (dialogInterface, which) -> dialogInterface.cancel())
                 .show();
@@ -905,92 +1954,152 @@ public class ActivityNoteEditor extends AppCompatActivity {
 
     private void InsertHorizontalRule(View v) {
         String toInsert = "\n---\n";
-        markdownEditText.getText().replace(
-                markdownEditText.getSelectionStart(),
-                markdownEditText.getSelectionEnd(),
-                toInsert,
-                0,
-                toInsert.length()
-        );
+        int s = Math.max(0, markdownEditText.getSelectionStart());
+        int e = Math.max(s, markdownEditText.getSelectionEnd());
+        markdownEditText.getText().replace(s, e, toInsert, 0, toInsert.length());
     }
 
     private void InsertLatex(View v) {
         String toInsert = "\n$$\n\n$$\n";
-        markdownEditText.getText().replace(
-                markdownEditText.getSelectionStart(),
-                markdownEditText.getSelectionEnd(),
-                toInsert,
-                0,
-                toInsert.length()
-        );
+        int s = Math.max(0, markdownEditText.getSelectionStart());
+        int e = Math.max(s, markdownEditText.getSelectionEnd());
+        markdownEditText.getText().replace(s, e, toInsert, 0, toInsert.length());
     }
 
-    private boolean Validate() {
-        boolean validate = true;
+    // --- Validazione e Invio ---
+
+    private void handleSendClick() {
+        if (isUploading || waitingToSend) return;
+        if (!canInsertAttachments()) return;
+
+        if (!validateMetadata()) return;
+
+        if (pendingCompressions > 0) {
+            waitingToSend = true;
+            sendFab.setEnabled(false);
+            progressBar.setVisibility(View.VISIBLE);
+            // showStatusMessage(getString(R.string.attachments_preparing));
+            return;
+        }
+
+        if (Validate()) {
+            sendNoteInternal();
+        }
+    }
+
+    private boolean validateMetadata() {
+        boolean valid = true;
 
         if (title.getText().toString().trim().isEmpty()) {
-            validate = false;
+            valid = false;
             titleLayout.setErrorEnabled(true);
             titleLayout.setError(getString(R.string.error_empty_title));
         }
         if (description.getText().toString().trim().isEmpty()) {
-            validate = false;
+            valid = false;
             descriptionLayout.setErrorEnabled(true);
             descriptionLayout.setError(getString(R.string.error_empty_desc));
         }
         if (subject == null || subjectEditText.getText().toString().trim().isEmpty()) {
-            validate = false;
+            valid = false;
             subjectLayout.setErrorEnabled(true);
             subjectLayout.setError(getString(R.string.error_empty_subject));
         }
         if (school == null || schoolEditText.getText().toString().trim().isEmpty()) {
-            validate = false;
+            valid = false;
             schoolLayout.setErrorEnabled(true);
             schoolLayout.setError(getString(R.string.error_empty_class_level));
         }
-        String mdText = markdownEditText.getText().toString().trim();
+        return valid;
+    }
+
+    private boolean Validate() {
+        boolean valid = validateMetadata();
+        String mdText = MarkdownAttachments.withoutUploadPlaceholders(
+                markdownEditText.getText().toString()
+        ).trim();
+
         if (mdText.isEmpty()) {
-            validate = false;
+            valid = false;
             markdownLayout.setErrorEnabled(true);
             markdownLayout.setError(getString(R.string.error_empty_markdown));
         } else if (mdText.length() < 100) {
-            validate = false;
+            valid = false;
             markdownLayout.setErrorEnabled(true);
             markdownLayout.setError(getString(R.string.error_markdown_too_short));
         }
-
-        return validate;
+        return valid;
     }
 
-    private void SendNote() {
+    private void sendNoteInternal() {
+        isUploading = true;
+        progressBar.setVisibility(View.VISIBLE);
+        sendFab.setEnabled(false);
+        // showStatusMessage(getString(R.string.upload_sending));
+
+        String cleanMarkdown = MarkdownAttachments.withoutUploadPlaceholders(
+                markdownEditText.getText().toString()
+        ).trim();
+
         MultipartBody.Builder requestBodyBuilder = new MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("title", title.getText().toString().trim())
                 .addFormDataPart("description", description.getText().toString().trim())
                 .addFormDataPart("subject", subject)
                 .addFormDataPart("school", school)
-                .addFormDataPart("markdown", markdownEditText.getText().toString());
+                .addFormDataPart("markdown", cleanMarkdown);
 
         for (int i = 0; i < tags.getChildCount(); i++) {
             requestBodyBuilder.addFormDataPart("tags", ((Chip) tags.getChildAt(i)).getText().toString());
         }
 
-        if (id == null) {
-            for (Uri uri : addedImagesAdapter.contents) {
-                requestBodyBuilder.addFormDataPart("images", SharedUtils.GetFilenameFromURI(this, uri),
-                        new InputStreamRequestBody(getContentResolver(), uri));
+        // Passaggio di sicurezza sui nomi unici (compresi allegati del server segnati da rimuovere)
+        Set<String> usedLowercase = new HashSet<>();
+        for (Content c : serverContents) {
+            if (c.getPath() != null) {
+                usedLowercase.add(c.getPath().toLowerCase(Locale.ROOT));
             }
-            for (Uri uri : addedVideosAdapter.contents) {
-                requestBodyBuilder.addFormDataPart("videos", SharedUtils.GetFilenameFromURI(this, uri),
-                        new InputStreamRequestBody(getContentResolver(), uri));
-            }
-            for (Uri uri : addedDocumentsAdapter.contents) {
-                requestBodyBuilder.addFormDataPart("documents", SharedUtils.GetFilenameFromURI(this, uri),
-                        new InputStreamRequestBody(getContentResolver(), uri));
-            }
-        } else {
-            requestBodyBuilder.addFormDataPart("note_id", id);
         }
+
+        addAttachmentParts(requestBodyBuilder, "images", newImages, usedLowercase);
+        addAttachmentParts(requestBodyBuilder, "videos", newVideos, usedLowercase);
+        addAttachmentParts(requestBodyBuilder, "documents", newDocuments, usedLowercase);
+
+        if (id != null) {
+            requestBodyBuilder.addFormDataPart("note_id", id);
+            for (String removedPath : removedContents) {
+                requestBodyBuilder.addFormDataPart("removed", removedPath);
+            }
+        }
+
+        final int[] lastReportedPercent = {-1};
+        final boolean[] savingShown = {false};
+
+        RequestBody bodyWithProgress = new ProgressRequestBody(
+                requestBodyBuilder.build(),
+                (bytesWritten, contentLength) -> {
+                    if (contentLength > 0) {
+                        int percent = (int) Math.min(100, (bytesWritten * 100L) / contentLength);
+                        if (percent >= 100) {
+                            if (!savingShown[0]) {
+                                savingShown[0] = true;
+                                runOnUiThread(() -> {
+                                    if (!isFinishing() && !isDestroyed() && isUploading) {
+                                        // showStatusMessage(getString(R.string.upload_saving));
+                                    }
+                                });
+                            }
+                        } else if (percent != lastReportedPercent[0]) {
+                            lastReportedPercent[0] = percent;
+                            runOnUiThread(() -> {
+                                if (!isFinishing() && !isDestroyed() && isUploading) {
+                                    // showStatusMessage(getString(R.string.upload_progress_percent, percent));
+                                }
+                            });
+                        }
+                    }
+                }
+        );
 
         String token = AccessTokenUtils.GetAccessToken(this);
         Request.Builder builder = new Request.Builder()
@@ -998,56 +2107,73 @@ public class ActivityNoteEditor extends AppCompatActivity {
                 .header("authorization", "Bearer " + token);
 
         if (id == null) {
-            builder.post(requestBodyBuilder.build());
+            builder.post(bodyWithProgress);
         } else {
-            builder.put(requestBodyBuilder.build());
+            builder.put(bodyWithProgress);
         }
-
-        progressBar.setVisibility(View.VISIBLE);
-        sendFab.setEnabled(false);
 
         StaticData.getClient().newCall(builder.build()).enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 runOnUiThread(() -> {
-                    if (isDestroyed()) return;
-                    Snackbar.make(sendFab, R.string.error_generic_server, Snackbar.LENGTH_SHORT).show();
+                    if (isFinishing() || isDestroyed()) return;
+                    isUploading = false;
                     progressBar.setVisibility(View.GONE);
                     sendFab.setEnabled(true);
+                    dismissStatusMessage();
+                    Snackbar.make(sendFab, R.string.error_generic_server, Snackbar.LENGTH_SHORT).show();
                 });
             }
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
-                int status = response.code();
-                boolean success = response.isSuccessful();
-                String resolvedNoteId = id;
+                int httpStatus = response.code();
+                boolean httpOk = response.isSuccessful();
+                String bodyStr = "";
+                try (ResponseBody responseBody = response.body()) {
+                    if (responseBody != null) bodyStr = responseBody.string();
+                }
 
-                if (success && resolvedNoteId == null) {
-                    String bodyStr = response.body().string();
+                JsonNode root = null;
+                if (!bodyStr.isEmpty()) {
                     try {
-                        com.fasterxml.jackson.databind.JsonNode root = StaticData.getMapper().readTree(bodyStr);
-                        if (root.hasNonNull("insertedId")) {
-                            resolvedNoteId = root.get("insertedId").asText();
-                        } else if (root.hasNonNull("id")) {
-                            resolvedNoteId = root.get("id").asText();
-                        } else if (root.hasNonNull("_id")) {
-                            resolvedNoteId = root.get("_id").asText();
-                        }
+                        root = StaticData.getMapper().readTree(bodyStr);
                     } catch (Exception ignored) {
                     }
-                } else {
-                    response.body().close();
+                }
+
+                final boolean hasJson = root != null && root.isObject();
+                final int jsonStatus = hasJson && root.has("status") && root.get("status").isInt()
+                        ? root.get("status").asInt()
+                        : -1;
+                final boolean isLogicalError = !httpOk || jsonStatus >= 400;
+                final int effectiveStatus = jsonStatus >= 400 ? jsonStatus : httpStatus;
+                final String serverError = hasJson && root.hasNonNull("error")
+                        ? root.get("error").asText()
+                        : null;
+
+                String resolvedNoteId = id;
+                if (!isLogicalError && resolvedNoteId == null && hasJson) {
+                    if (root.hasNonNull("id")) {
+                        resolvedNoteId = root.get("id").asText();
+                    } else if (root.hasNonNull("insertedId")) {
+                        resolvedNoteId = root.get("insertedId").asText();
+                    } else if (root.hasNonNull("_id")) {
+                        resolvedNoteId = root.get("_id").asText();
+                    }
                 }
 
                 final String finalNoteId = resolvedNoteId;
 
                 runOnUiThread(() -> {
-                    if (isDestroyed()) return;
+                    if (isFinishing() || isDestroyed()) return;
+                    isUploading = false;
                     progressBar.setVisibility(View.GONE);
                     sendFab.setEnabled(true);
+                    dismissStatusMessage();
 
-                    if (success) {
+                    if (!isLogicalError) {
+                        cleanupAllCacheFiles();
                         setResult(RESULT_OK);
 
                         if (finalNoteId != null && finalNoteId.length() == 24) {
@@ -1058,17 +2184,79 @@ public class ActivityNoteEditor extends AppCompatActivity {
                             readerIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
                             startActivity(readerIntent);
                         }
-
                         finish();
-                    } else if (status == 401) {
-                        Snackbar.make(sendFab, R.string.error_authentication_error, Snackbar.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    if (effectiveStatus == 409 && id != null) {
+                        String msg = serverError != null && !serverError.isEmpty()
+                                ? serverError
+                                : getString(R.string.error_note_conflict);
+                        Snackbar.make(sendFab, msg, Snackbar.LENGTH_INDEFINITE)
+                                .setAction(R.string.action_reload, v -> loadExistingNoteContents(true))
+                                .show();
+                    } else if (effectiveStatus == 401 || (effectiveStatus == 403 && !hasJson)) {
+                        Snackbar.make(sendFab, R.string.error_session_expired, Snackbar.LENGTH_LONG).show();
+                    } else if (effectiveStatus == 403) {
+                        String msg = serverError != null && !serverError.isEmpty()
+                                ? serverError
+                                : getString(R.string.error_note_forbidden);
+                        Snackbar.make(sendFab, msg, Snackbar.LENGTH_LONG).show();
+                    } else if (effectiveStatus == 400 && serverError != null && !serverError.isEmpty()) {
+                        Snackbar.make(sendFab, serverError, Snackbar.LENGTH_LONG).show();
                     } else {
-                        Snackbar.make(sendFab, R.string.error_generic_server, Snackbar.LENGTH_SHORT).show();
+                        String msg = serverError != null && !serverError.isEmpty()
+                                ? serverError
+                                : getString(R.string.error_generic_server);
+                        Snackbar.make(sendFab, msg, Snackbar.LENGTH_LONG).show();
                     }
                 });
             }
         });
     }
+
+    private void addAttachmentParts(@NonNull MultipartBody.Builder builder,
+                                    @NonNull String fieldName,
+                                    @NonNull List<AttachmentItem> items,
+                                    @NonNull Set<String> usedLowercase) {
+        for (AttachmentItem item : items) {
+            if (!item.ready || item.cancelled) continue;
+            String finalName = MarkdownAttachments.uniqueName(item.fileName, usedLowercase);
+            usedLowercase.add(finalName.toLowerCase(Locale.ROOT));
+
+            RequestBody partBody;
+            if (item.cacheFile != null && item.cacheFile.exists()) {
+                MediaType mediaType = MediaType.parse(
+                        item.mimeType != null ? item.mimeType : "application/octet-stream"
+                );
+                partBody = RequestBody.create(item.cacheFile, mediaType);
+            } else if (item.sourceUri != null) {
+                partBody = ProgressRequestBody.fromUri(getContentResolver(), item.sourceUri, item.mimeType);
+            } else {
+                continue;
+            }
+            builder.addFormDataPart(fieldName, finalName, partBody);
+        }
+    }
+
+    private void showStatusMessage(@NonNull String message) {
+        if (statusSnackbar == null) {
+            statusSnackbar = Snackbar.make(sendFab, message, Snackbar.LENGTH_INDEFINITE);
+        } else {
+            statusSnackbar.setText(message);
+        }
+        if (!statusSnackbar.isShown()) {
+            statusSnackbar.show();
+        }
+    }
+
+    private void dismissStatusMessage() {
+        if (statusSnackbar != null && statusSnackbar.isShown()) {
+            statusSnackbar.dismiss();
+        }
+    }
+
+    // --- Anteprima Markdown & Mermaid ---
 
     private void updateMarkdownPreview(@NonNull Markwon markwon, boolean isNightMode) {
         if (isFinishing() || isDestroyed()) return;
@@ -1078,11 +2266,9 @@ public class ActivityNoteEditor extends AppCompatActivity {
         String normalizedMarkdown = LatexPreprocessor.normalizeInlineMath(rawMarkdown);
         String preprocessedMarkdown = LatexPreprocessor.preprocess(normalizedMarkdown);
 
-        // 1. Subito: testo, LaTeX e diagrammi Mermaid già presenti su disco (0 WebView)
         String fastMarkdown = MermaidRenderer.applyCachedDiagrams(this, preprocessedMarkdown, isNightMode);
         markwon.setMarkdown(markdownPreview, fastMarkdown);
 
-        // 2. Solo se ci sono blocchi Mermaid nuovi/modificati: avvia la WebView dopo 1.2s di pausa
         if (mermaidRenderRunnable != null) {
             previewHandler.removeCallbacks(mermaidRenderRunnable);
         }
@@ -1125,8 +2311,8 @@ public class ActivityNoteEditor extends AppCompatActivity {
                     String type = adapter.getItemValue(selected[0]);
                     String toInsert = "\n```mermaid\n" + getMermaidTemplate(type) + "\n```\n";
 
-                    int start = Math.min(markdownEditText.getSelectionStart(), markdownEditText.getSelectionEnd());
-                    int end = Math.max(markdownEditText.getSelectionStart(), markdownEditText.getSelectionEnd());
+                    int start = Math.max(0, Math.min(markdownEditText.getSelectionStart(), markdownEditText.getSelectionEnd()));
+                    int end = Math.max(start, Math.max(markdownEditText.getSelectionStart(), markdownEditText.getSelectionEnd()));
                     markdownEditText.getText().replace(start, end, toInsert, 0, toInsert.length());
                 })
                 .setNegativeButton(R.string.action_cancel, (dialogInterface, which) -> dialogInterface.cancel())

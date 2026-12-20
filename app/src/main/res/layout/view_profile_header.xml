@@ -31,18 +31,33 @@
                 app:shapeAppearanceOverlay="@style/circleImageView"
                 app:srcCompat="@drawable/account_circle_24px" />
 
-            <com.google.android.material.textview.MaterialTextView
-                android:id="@+id/card_author"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:layout_marginStart="16dp"
                 android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:fontFamily="@font/varela"
-                android:maxLines="2"
-                android:text="@string/account_guest_name"
-                android:textSize="26sp" />
+                android:orientation="vertical">
+
+                <com.google.android.material.textview.MaterialTextView
+                    android:id="@+id/card_author"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="@font/varela"
+                    android:maxLines="2"
+                    android:text="@string/account_guest_name"
+                    android:textSize="26sp" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/roleChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    style="@style/SmallChip"
+                    app:iconEndPadding="2dp"
+                    android:layout_marginTop="2dp" />
+
+            </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/logout_button"

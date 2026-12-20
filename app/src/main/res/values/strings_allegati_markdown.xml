@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dialog_pick_image_device">Scegli dal dispositivo</string>
+    <string name="dialog_pick_image_attached">Scegli dagli allegati</string>
+    <string name="dialog_pick_existing_image_title">Inserisci immagine allegata</string>
+    <string name="dialog_or_external_url">Oppure inserisci un URL esterno</string>
+    <string name="uploading_image_placeholder">Caricamento immagine…</string>
+
+    <string name="attachments_preparing">Preparazione allegati…</string>
+    <string name="upload_progress_percent">Invio… %1$d%%</string>
+    <string name="upload_sending">Invio…</string>
+    <string name="upload_saving">Salvataggio…</string>
+    <string name="note_loading_contents">Caricamento allegati della nota…</string>
+    <string name="error_note_not_loaded">Attendi il caricamento degli allegati della nota</string>
+    <string name="error_inline_images_only">Nel testo si possono inserire solo immagini (SVG escluso): gli altri file vanno tra gli allegati.</string>
+    <string name="error_invalid_images_skipped">Alcuni file non sono immagini valide e non sono stati aggiunti.</string>
+    <string name="error_attachment_limit_reached">Limite di allegati raggiunto per questa categoria (%1$d).</string>
+    <string name="error_some_attachments_skipped">Alcuni file superano il limite di %1$d e non sono stati aggiunti.</string>
+
+    <string name="dialog_remove_attachment_title">Rimuovi allegato</string>
+    <string name="dialog_remove_attachment_message">Il testo della nota richiama «%1$s»: dopo il salvataggio quel collegamento non funzionerà più. Rimuoverlo comunque?</string>
+    <string name="action_restore">Ripristina</string>
+    <string name="action_insert_attachment_desc">Inserisci %1$s nel testo</string>
+    <string name="action_retry">Riprova</string>
+    <string name="action_reload">Ricarica</string>
+    <string name="error_note_conflict">La nota è stata modificata nel frattempo.</string>
+    <string name="error_note_forbidden">Non hai i permessi per modificare questa nota.</string>
+    <string name="error_session_expired">Sessione scaduta: effettua di nuovo l\'accesso.</string>
+</resources>

@@ -2,19 +2,20 @@ package com.test.cnouleg;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.res.Resources;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.widget.PopupMenu;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.imageview.ShapeableImageView;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
 import com.google.android.material.shape.ShapeAppearanceModel;
@@ -24,6 +25,7 @@ import com.test.cnouleg.api.CommentResults;
 import com.test.cnouleg.api.Profile;
 import com.test.cnouleg.api.ProfileResults;
 import com.test.cnouleg.utils.AccessTokenUtils;
+import com.test.cnouleg.utils.ReportUtils;
 import com.test.cnouleg.utils.SharedUtils;
 
 import java.io.IOException;
@@ -33,8 +35,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiConsumer;
 
 import okhttp3.Call;
@@ -43,6 +48,7 @@ import okhttp3.MediaType;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentHolder> {
 
@@ -51,6 +57,7 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
     private final HashMap<String, Profile> authorHashMap = new HashMap<>();
     private final HashMap<String, Integer> commentReplyLoadingStatus = new HashMap<>();
     private final HashMap<String, Boolean> isLoadingLike = new HashMap<>();
+    private final HashSet<String> deletingCommentIds = new HashSet<>();
     private final BiConsumer<String, String> onReply;
 
     private ShapeAppearanceModel topCard;
@@ -67,6 +74,7 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
 
     private static final String PAYLOAD_REPLIES = "status_replies";
     private static final String PAYLOAD_LIKES = "status_likes";
+    private static final String PAYLOAD_DELETE = "status_delete";
 
     public CommentAdapter(@NonNull Activity ctx, @NonNull BiConsumer<String, String> onReply) {
         this.context = ctx;
@@ -150,6 +158,13 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
             }
         });
 
+        holder.moreButton.setOnClickListener(v -> {
+            int pos = holder.getBindingAdapterPosition();
+            if (pos != RecyclerView.NO_POSITION) {
+                showCommentMenu(v, comments.get(pos));
+            }
+        });
+
         return holder;
     }
 
@@ -165,14 +180,11 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
         holder.likesView.setText(SharedUtils.formatPowerOrder(comment.getLikes()));
         holder.dateView.setText(SharedUtils.FormatDateLocale(context, comment.getDate()));
 
+        bindMoreButtonState(holder, comment);
         bindReplyButtonState(holder, comment, position);
 
-        String server = SharedUtils.GetServer(context);
         if (author != null && author.getProfilePicURL() != null && !author.getProfilePicURL().isEmpty()) {
-            Glide.with(context)
-                    .load(server + "/profile_pics/" + author.getProfilePicURL())
-                    .placeholder(R.drawable.account_circle_24px)
-                    .into(holder.authorProfilePic);
+            SharedUtils.loadProfilePic(context, holder.authorProfilePic, author.getProfilePicURL());
         } else {
             holder.authorProfilePic.setImageResource(R.drawable.account_circle_24px);
         }
@@ -195,6 +207,9 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
         if (payloads.contains(PAYLOAD_LIKES)) {
             bindLikeState(holder, comment);
         }
+        if (payloads.contains(PAYLOAD_DELETE)) {
+            bindMoreButtonState(holder, comment);
+        }
     }
 
     private void applyCardCorners(@NonNull CommentHolder holder, int position) {
@@ -206,6 +221,23 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
         } else {
             holder.cardView.setShapeAppearanceModel(isLastOrFollowedByTopComment ? bottomCard : middleCard);
         }
+    }
+
+    private void bindMoreButtonState(@NonNull CommentHolder holder, @NonNull Comment comment) {
+        String token = AccessTokenUtils.GetAccessToken(context);
+        boolean loggedIn = token != null && !token.isEmpty();
+        boolean isOwn = isOwnComment(token, comment);
+        boolean canReport = ReportUtils.canReport(context, comment.getId(), comment.getUserID());
+        boolean show = loggedIn && (isOwn || canReport);
+
+        holder.moreButton.setVisibility(show ? View.VISIBLE : View.GONE);
+        holder.moreButton.setEnabled(show && !deletingCommentIds.contains(comment.getId()));
+    }
+
+    private boolean isOwnComment(String token, @NonNull Comment comment) {
+        if (token == null || token.isEmpty()) return false;
+        String currentUserId = AccessTokenUtils.GetMongoDBIDFromToken(token);
+        return currentUserId != null && currentUserId.equals(comment.getUserID());
     }
 
     private void bindReplyButtonState(@NonNull CommentHolder holder, @NonNull Comment comment, int position) {
@@ -321,7 +353,8 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
                 if (response.code() != 200 || response.body() == null) {
-                    if (response.body() != null) response.body().close();
+                    try (ResponseBody ignored = response.body()) {
+                    }
                     context.runOnUiThread(() -> {
                         if (context.isDestroyed()) return;
                         commentReplyLoadingStatus.remove(parent.getId());
@@ -331,8 +364,10 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
                     return;
                 }
 
-                CommentResults commentResults = StaticData.getMapper().readValue(response.body().bytes(), CommentResults.class);
-                response.body().close();
+                CommentResults commentResults;
+                try (ResponseBody body = response.body()) {
+                    commentResults = StaticData.getMapper().readValue(body.bytes(), CommentResults.class);
+                }
 
                 String utf8 = StandardCharsets.UTF_8.name();
                 StringBuilder b = new StringBuilder(srv + "/api/users/?");
@@ -356,11 +391,24 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
                     int pos = comments.indexOf(parent);
                     if (pos == -1) return;
 
-                    List<Comment> replies = Arrays.asList(commentResults.getComments());
-                    comments.addAll(pos + 1, replies);
-                    authorHashMap.putAll(authorMapping);
+                    List<Comment> replies = new ArrayList<>(Arrays.asList(commentResults.getComments()));
+                    Collections.reverse(replies);
 
-                    notifyItemRangeInserted(pos + 1, replies.size());
+                    Set<String> existingReplyIds = new HashSet<>();
+                    for (int i = pos + 1; i < comments.size(); i++) {
+                        Comment next = comments.get(i);
+                        if (next.getParentID() == null) break;
+                        existingReplyIds.add(next.getId());
+                    }
+                    if (!existingReplyIds.isEmpty()) {
+                        replies.removeIf(r -> existingReplyIds.contains(r.getId()));
+                    }
+
+                    authorHashMap.putAll(authorMapping);
+                    if (!replies.isEmpty()) {
+                        comments.addAll(pos + 1, replies);
+                        notifyItemRangeInserted(pos + 1, replies.size());
+                    }
                     notifyItemChanged(pos, PAYLOAD_REPLIES);
                 });
             }
@@ -421,7 +469,8 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) {
                 int status = response.code();
-                if (response.body() != null) response.body().close();
+                try (ResponseBody ignored = response.body()) {
+                }
 
                 context.runOnUiThread(() -> {
                     if (context.isDestroyed()) return;
@@ -437,6 +486,162 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
         });
     }
 
+    private void showCommentMenu(@NonNull View anchor, @NonNull Comment comment) {
+        String token = AccessTokenUtils.GetAccessToken(context);
+        if (token == null || token.isEmpty() || deletingCommentIds.contains(comment.getId())) return;
+
+        boolean isOwn = isOwnComment(token, comment);
+        boolean canReport = ReportUtils.canReport(context, comment.getId(), comment.getUserID());
+        if (!isOwn && !canReport) return;
+
+        PopupMenu popupMenu = new PopupMenu(context, anchor);
+        popupMenu.getMenuInflater().inflate(R.menu.menu_comment, popupMenu.getMenu());
+
+        popupMenu.getMenu().findItem(R.id.action_remove).setVisible(isOwn);
+        popupMenu.getMenu().findItem(R.id.action_report).setVisible(canReport);
+
+        popupMenu.setOnMenuItemClickListener(item -> {
+            int itemId = item.getItemId();
+            if (itemId == R.id.action_report) {
+                ReportUtils.showReportDialog(context, ReportUtils.TYPE_COMMENT, comment.getId());
+                return true;
+            } else if (itemId == R.id.action_remove) {
+                confirmDeleteComment(comment);
+                return true;
+            }
+            return false;
+        });
+
+        popupMenu.show();
+    }
+
+    private void confirmDeleteComment(@NonNull Comment comment) {
+        new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.dialog_delete_comment_title)
+                .setMessage(R.string.dialog_delete_comment_message)
+                .setIcon(R.drawable.delete_24px)
+                .setPositiveButton(R.string.action_remove, (dialog, which) -> deleteComment(comment))
+                .setNegativeButton(R.string.action_cancel, (dialog, which) -> dialog.cancel())
+                .show();
+    }
+
+    private void deleteComment(@NonNull Comment comment) {
+        String token = AccessTokenUtils.GetAccessToken(context);
+        if (token == null || token.isEmpty()) {
+            showSnackbar(R.string.error_authentication_error);
+            return;
+        }
+
+        String commentId = comment.getId();
+        if (commentId == null || commentId.isEmpty() || deletingCommentIds.contains(commentId)) {
+            return;
+        }
+
+        int currentPos = comments.indexOf(comment);
+        if (currentPos == -1) return;
+
+        deletingCommentIds.add(commentId);
+        notifyItemChanged(currentPos, PAYLOAD_DELETE);
+
+        String srv = SharedUtils.GetServer(context);
+        // TODO: verificare su Swagger se l'ID va in query string (?comment_id= / ?id=),
+        // nel path (/api/comments/{id}) o nel corpo JSON della richiesta DELETE.
+        String url;
+        try {
+            url = srv + "/api/comments/?comment_id=" + URLEncoder.encode(commentId, StandardCharsets.UTF_8.name());
+        } catch (IOException e) {
+            deletingCommentIds.remove(commentId);
+            notifyItemChanged(currentPos, PAYLOAD_DELETE);
+            showSnackbar(R.string.error_delete_comment);
+            return;
+        }
+
+        Request request = new Request.Builder()
+                .url(url)
+                .header("authorization", "Bearer " + token)
+                .delete()
+                .build();
+
+        StaticData.getClient().newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                context.runOnUiThread(() -> {
+                    if (context.isFinishing() || context.isDestroyed()) return;
+                    deletingCommentIds.remove(commentId);
+                    int pos = comments.indexOf(comment);
+                    if (pos != -1) notifyItemChanged(pos, PAYLOAD_DELETE);
+                    showSnackbar(R.string.error_generic_server);
+                });
+            }
+
+            @Override
+            public void onResponse(@NonNull Call call, @NonNull Response response) {
+                int code = response.code();
+                boolean success = response.isSuccessful();
+                try (ResponseBody ignored = response.body()) {
+                }
+
+                context.runOnUiThread(() -> {
+                    if (context.isFinishing() || context.isDestroyed()) return;
+
+                    if (success) {
+                        removeCommentLocally(comment);
+                        showSnackbar(R.string.comment_deleted_success);
+                    } else {
+                        deletingCommentIds.remove(commentId);
+                        int pos = comments.indexOf(comment);
+                        if (pos != -1) notifyItemChanged(pos, PAYLOAD_DELETE);
+
+                        if (code == 401 || code == 403) {
+                            showSnackbar(R.string.error_authentication_error);
+                        } else {
+                            showSnackbar(R.string.error_delete_comment);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void removeCommentLocally(@NonNull Comment target) {
+        int pos = comments.indexOf(target);
+        if (pos == -1) return;
+
+        isLoadingLike.remove(target.getId());
+        deletingCommentIds.remove(target.getId());
+
+        if (getItemViewType(pos) == VIEW_COMMENT) {
+            commentReplyLoadingStatus.remove(target.getId());
+
+            int count = 1;
+            while (pos + count < comments.size()) {
+                Comment next = comments.get(pos + count);
+                if (next.getParentID() == null) break;
+                isLoadingLike.remove(next.getId());
+                deletingCommentIds.remove(next.getId());
+                count++;
+            }
+
+            comments.subList(pos, pos + count).clear();
+            notifyItemRangeRemoved(pos, count);
+        } else {
+            comments.remove(pos);
+            notifyItemRemoved(pos);
+
+            // Aggiorna gli angoli arrotondati del genitore o della risposta precedente
+            if (pos > 0) {
+                notifyItemChanged(pos - 1, PAYLOAD_REPLIES);
+            }
+        }
+    }
+
+    private void showSnackbar(int messageResId) {
+        View root = context.findViewById(android.R.id.content);
+        if (root != null) {
+            Snackbar.make(root, messageResId, Snackbar.LENGTH_SHORT).show();
+        }
+    }
+
     @Override
     public int getItemCount() {
         return comments.size();
@@ -446,7 +651,7 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
         final ShapeableImageView authorProfilePic;
         final TextView authorView, contentView, dateView, likesView;
         final MaterialCardView cardView;
-        final MaterialButton replyButton, loadRepliesButton;
+        final MaterialButton replyButton, loadRepliesButton, moreButton;
         final MaterialButton likeButton, dislikeButton;
         final CircularProgressIndicator progressBar;
         final View authorClickableLayout;
@@ -461,6 +666,7 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
             cardView = itemView.findViewById(R.id.cardView);
             replyButton = itemView.findViewById(R.id.replyButton);
             loadRepliesButton = itemView.findViewById(R.id.loadMoreButton);
+            moreButton = itemView.findViewById(R.id.moreButton);
             progressBar = itemView.findViewById(R.id.progressBar);
             authorClickableLayout = itemView.findViewById(R.id.authorInfoButton);
             likeButton = itemView.findViewById(R.id.thumbsUpButton);

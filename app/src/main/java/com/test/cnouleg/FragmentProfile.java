@@ -41,6 +41,7 @@ public class FragmentProfile extends Fragment {
     private Profile loadedProfile;
     private String loadedProfileId;
     private final AtomicInteger loadGeneration = new AtomicInteger(0);
+    private int lastProfilePicRevision;
 
     public FragmentProfile() {}
 
@@ -53,6 +54,19 @@ public class FragmentProfile extends Fragment {
         if (source != null) {
             loadedProfile = SharedUtils.GetParcelable(source, "profile", Profile.class);
             loadedProfileId = source.getString("profileID", null);
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+
+        int currentRevision = SharedUtils.getProfilePicRevision();
+        if (currentRevision != lastProfilePicRevision) {
+            lastProfilePicRevision = currentRevision;
+            if (searchAdapter != null) {
+                searchAdapter.refreshProfilePics();
+            }
         }
     }
 
@@ -87,6 +101,12 @@ public class FragmentProfile extends Fragment {
         recyclerView.setAdapter(new ConcatAdapter(headerAdapter, searchAdapter));
 
         return view;
+    }
+
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+        lastProfilePicRevision = SharedUtils.getProfilePicRevision();
     }
 
     @Override
@@ -170,8 +190,8 @@ public class FragmentProfile extends Fragment {
 
                     if (loadedProfileId != null) {
                         new MaterialAlertDialogBuilder(context)
-                                .setTitle("Errore")
-                                .setMessage("Si è verificato un errore.")
+                                .setTitle(R.string.error_invalid_url)
+                                .setMessage(R.string.error_invalid_user)
                                 .setPositiveButton(android.R.string.ok, (d, w) -> d.dismiss())
                                 .setOnDismissListener(d -> context.finish())
                                 .show();

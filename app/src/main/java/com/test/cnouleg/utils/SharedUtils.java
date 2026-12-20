@@ -9,15 +9,24 @@ import android.os.Parcelable;
 import android.provider.OpenableColumns;
 import android.text.format.DateFormat;
 import android.util.DisplayMetrics;
+import android.widget.ImageView;
 
 import androidx.annotation.ArrayRes;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.preference.PreferenceManager;
+
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.signature.ObjectKey;
+import com.test.cnouleg.R;
 
 import java.text.DecimalFormat;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Locale;
 
 public class SharedUtils {
@@ -138,5 +147,53 @@ public class SharedUtils {
      */
     public static int ConvertPixelsToDp(float px, Context context) {
         return Math.round(px / ((float) context.getResources().getDisplayMetrics().densityDpi / DisplayMetrics.DENSITY_DEFAULT));
+    }
+
+    private static final long APP_SESSION_ID = System.currentTimeMillis();
+    private static int globalProfilePicVersion = 0;
+    private static final HashMap<String, Integer> PROFILE_PIC_VERSIONS = new HashMap<>();
+
+    private static int profilePicRevision = 0;
+
+    public static synchronized void invalidateProfilePic(@Nullable String profilePicUrl) {
+        if (profilePicUrl == null || profilePicUrl.isEmpty()) return;
+        PROFILE_PIC_VERSIONS.compute(profilePicUrl, (k, current) -> current == null ? 1 : current + 1);
+        profilePicRevision++;
+    }
+
+    public static synchronized void invalidateAllProfilePics() {
+        globalProfilePicVersion++;
+        profilePicRevision++;
+    }
+
+    public static synchronized int getProfilePicRevision() {
+        return profilePicRevision;
+    }
+
+    public static void loadProfilePic(@NonNull Context context,
+                                      @NonNull ImageView target,
+                                      @Nullable String profilePicUrl) {
+        if (profilePicUrl == null || profilePicUrl.isEmpty()) {
+            Glide.with(context).clear(target);
+            target.setImageResource(R.drawable.account_circle_24px);
+            return;
+        }
+
+        String signatureKey;
+        synchronized (SharedUtils.class) {
+            Integer v = PROFILE_PIC_VERSIONS.get(profilePicUrl);
+            int userVersion = (v == null) ? 0 : v;
+            signatureKey = APP_SESSION_ID + "_" + globalProfilePicVersion + "_" + userVersion;
+        }
+
+        String fullUrl = GetServer(context) + "/profile_pics/" + profilePicUrl;
+
+        Glide.with(context)
+                .load(fullUrl)
+                .diskCacheStrategy(DiskCacheStrategy.NONE)
+                .signature(new ObjectKey(signatureKey))
+                .placeholder(R.drawable.account_circle_24px)
+                .error(R.drawable.account_circle_24px)
+                .into(target);
     }
 }

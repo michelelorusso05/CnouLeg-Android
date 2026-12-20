@@ -7,12 +7,22 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 
+import com.test.cnouleg.api.NoteSort;
+
 public class SearchHeaderAdapter extends RecyclerView.Adapter<SearchHeaderAdapter.ViewHolder> {
 
     private final SearchBarView.OnSearchListener listener;
+    @NonNull
+    private NoteSort currentSort;
 
-    public SearchHeaderAdapter(@NonNull SearchBarView.OnSearchListener listener) {
+    public SearchHeaderAdapter(@NonNull NoteSort initialSort,
+                               @NonNull SearchBarView.OnSearchListener listener) {
+        this.currentSort = initialSort;
         this.listener = listener;
+    }
+
+    public void setSort(@NonNull NoteSort sort) {
+        this.currentSort = sort;
     }
 
     @NonNull
@@ -38,7 +48,7 @@ public class SearchHeaderAdapter extends RecyclerView.Adapter<SearchHeaderAdapte
 
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
-        // Lo stato è già incapsulato dentro SearchBarView
+        ((SearchBarView) holder.itemView).setSort(currentSort);
     }
 
     @Override
