@@ -17,6 +17,7 @@ import android.webkit.WebViewClient;
 import androidx.annotation.NonNull;
 
 import com.google.android.material.color.MaterialColors;
+import com.test.cnouleg.api.Content;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -87,14 +88,14 @@ public class MermaidRenderer {
         int budget = pixelBudget(blocks.size());
         File dir = cacheDir(context);
         for (Block b : blocks) {
-            b.hash = sha256("v4:" + primaryHex(context) + ":" + night + ":" + width + ":" + budget + ":" + b.code);
+            b.hash = sha256("v6:" + primaryHex(context) + ":" + night + ":" + width + ":" + budget + ":" + b.code);
             b.png = new File(dir, b.hash + ".png");
             b.svg = new File(dir, b.hash + ".svg");
         }
         return blocks;
     }
 
-    private static String compose(String markdown, List<Block> blocks, boolean pending) {
+    private static String compose(Context context, String markdown, List<Block> blocks, boolean pending) {
         StringBuilder out = new StringBuilder();
         int last = 0;
         for (Block b : blocks) {
@@ -103,7 +104,7 @@ public class MermaidRenderer {
                 out.append("[![Mermaid Diagram](").append(b.png.toURI())
                         .append(")](mermaid:").append(b.hash).append(")");
             } else if (pending) {
-                out.append("*Generazione diagramma…*");
+                out.append(context.getString(R.string.loading_mermaid));
             } else {
                 out.append(markdown, b.start, b.end); // errore: resta il codice originale
             }
@@ -127,15 +128,15 @@ public class MermaidRenderer {
             if (!b.isCached()) queue.add(b);
         }
         if (queue.isEmpty()) {
-            callback.onMarkdownReady(compose(markdown, blocks, false), true);
+            callback.onMarkdownReady(compose(activity, markdown, blocks, false), true);
             return () -> {};
         }
 
         // Il testo è leggibile subito, senza aspettare i diagrammi
-        callback.onMarkdownReady(compose(markdown, blocks, true), false);
+        callback.onMarkdownReady(compose(activity, markdown, blocks, true), false);
 
         Job job = new Job(activity, queue, isNightMode, pixelBudget(blocks.size()),
-                () -> callback.onMarkdownReady(compose(markdown, blocks, false), true));
+                () -> callback.onMarkdownReady(compose(activity, markdown, blocks, false), true));
         job.start();
         return job::release;
     }
@@ -284,7 +285,7 @@ public class MermaidRenderer {
 
     public static String applyCachedDiagrams(
             @NonNull Context context, @NonNull String markdown, boolean isNightMode) {
-        return compose(markdown, parse(context, markdown, isNightMode), false);
+        return compose(context, markdown, parse(context, markdown, isNightMode), false);
     }
 
     public static boolean hasUncachedDiagrams(

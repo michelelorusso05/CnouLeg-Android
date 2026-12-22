@@ -14,6 +14,8 @@ import androidx.annotation.NonNull;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.google.android.material.datepicker.CalendarConstraints;
+import com.google.android.material.datepicker.DateValidatorPointBackward;
 import com.google.android.material.datepicker.MaterialDatePicker;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
@@ -71,8 +73,16 @@ public class StepperRegistration1 extends StepperFragment {
         View.OnClickListener openDatePicker = v -> {
             if (getParentFragmentManager().findFragmentByTag("birthday") != null) return;
 
+            long today = MaterialDatePicker.todayInUtcMilliseconds();
+
+            CalendarConstraints constraints = new CalendarConstraints.Builder()
+                    .setValidator(DateValidatorPointBackward.before(today))
+                    .setEnd(today)
+                    .build();
+
             MaterialDatePicker<Long> datePicker = MaterialDatePicker.Builder.datePicker()
                     .setTitleText(R.string.form_birth_date)
+                    .setCalendarConstraints(constraints)
                     .build();
 
             datePicker.addOnPositiveButtonClickListener(date -> {
