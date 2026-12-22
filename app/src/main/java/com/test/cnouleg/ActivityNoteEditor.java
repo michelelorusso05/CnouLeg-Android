@@ -43,6 +43,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.resource.bitmap.RoundedCorners;
 import com.bumptech.glide.request.RequestOptions;
 import com.bumptech.glide.request.target.Target;
@@ -88,6 +89,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import io.noties.markwon.AbstractMarkwonPlugin;
+import io.noties.markwon.LinkResolverDef;
+import io.noties.markwon.MarkwonConfiguration;
 import io.noties.markwon.Markwon;
 import io.noties.markwon.editor.MarkwonEditor;
 import io.noties.markwon.ext.latex.JLatexMathPlugin;
@@ -204,6 +207,7 @@ public class ActivityNoteEditor extends AppCompatActivity {
     private final Handler previewHandler = new Handler(Looper.getMainLooper());
     private Runnable fastPreviewRunnable;
     private Runnable mermaidRenderRunnable;
+    private Runnable cancelMermaidRender;
     private int previewGeneration = 0;
 
     @Override
@@ -400,10 +404,30 @@ public class ActivityNoteEditor extends AppCompatActivity {
                         transformAttachmentNodes(node);
                     }
                 })
+                .usePlugin(new AbstractMarkwonPlugin() {
+                    @Override
+                    public void configureConfiguration(@NonNull MarkwonConfiguration.Builder builder) {
+                        LinkResolverDef fallback = new LinkResolverDef();
+                        builder.linkResolver((view, link) -> {
+                            if (link.startsWith("mermaid:")) {
+                                MermaidViewer.show(ActivityNoteEditor.this, link.substring("mermaid:".length()), isNightMode);
+                            } else {
+                                fallback.resolve(view, link);
+                            }
+                        });
+                    }
+                })
                 .usePlugin(GlideImagesPlugin.create(new GlideImagesPlugin.GlideStore() {
                     @NonNull
                     @Override
                     public RequestBuilder<Drawable> load(@NonNull AsyncDrawable drawable) {
+                        String destination = drawable.getDestination();
+                        if (destination.startsWith("file:") && destination.contains("/mermaid/")) {
+                            // Niente RoundedCorners: creerebbe una seconda bitmap
+                            return Glide.with(ActivityNoteEditor.this)
+                                    .load(destination)
+                                    .diskCacheStrategy(DiskCacheStrategy.NONE);
+                        }
                         RequestOptions requestOptions = new RequestOptions()
                                 .transform(new RoundedCorners((int) (16.0f * getResources().getDisplayMetrics().density)));
 
@@ -1497,6 +1521,7 @@ public class ActivityNoteEditor extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         previewHandler.removeCallbacksAndMessages(null);
+        if (cancelMermaidRender != null) cancelMermaidRender.run();
         compressionExecutor.shutdownNow();
         if (isFinishing() && !isChangingConfigurations()) {
             cleanupAllCacheFiles();
@@ -2277,7 +2302,8 @@ public class ActivityNoteEditor extends AppCompatActivity {
             mermaidRenderRunnable = () -> {
                 if (isFinishing() || isDestroyed() || generation != previewGeneration) return;
 
-                MermaidRenderer.renderDiagrams(this, preprocessedMarkdown, isNightMode, processedMarkdown -> {
+                if (cancelMermaidRender != null) cancelMermaidRender.run();
+                cancelMermaidRender = MermaidRenderer.renderDiagrams(this, preprocessedMarkdown, isNightMode, (processedMarkdown, complete) -> {
                     if (!isFinishing() && !isDestroyed() && generation == previewGeneration) {
                         markwon.setMarkdown(markdownPreview, processedMarkdown);
                     }

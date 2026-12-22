@@ -125,6 +125,7 @@ public class ProfileHeaderView extends LinearLayout {
         loginControlsCard.setVisibility(GONE);
         notesLabel.setVisibility(GONE);
         logout.setVisibility(GONE);
+        roleChip.setVisibility(GONE);
     }
 
     public void applyProfile(@NonNull Profile profile, boolean isSelf) {
@@ -194,10 +195,12 @@ public class ProfileHeaderView extends LinearLayout {
 
         switch (profile.getStaffRole()) {
             case "moderator":
+                roleChip.setVisibility(VISIBLE);
                 roleChip.setText(R.string.role_staff_mod);
                 roleChip.setChipIcon(AppCompatResources.getDrawable(context, R.drawable.gavel));
                 break;
             case "admin":
+                roleChip.setVisibility(VISIBLE);
                 roleChip.setText(R.string.role_staff_admin);
                 roleChip.setChipIcon(AppCompatResources.getDrawable(context, R.drawable.shield_person));
                 break;
