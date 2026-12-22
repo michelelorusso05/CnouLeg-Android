@@ -35,6 +35,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.resource.bitmap.RoundedCorners;
 import com.bumptech.glide.request.RequestOptions;
 import com.bumptech.glide.request.target.Target;
@@ -69,6 +70,8 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 
 import io.noties.markwon.AbstractMarkwonPlugin;
+import io.noties.markwon.LinkResolverDef;
+import io.noties.markwon.MarkwonConfiguration;
 import io.noties.markwon.Markwon;
 import io.noties.markwon.ext.latex.JLatexMathPlugin;
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin;
@@ -253,10 +256,30 @@ public class NoteReaderView extends LinearLayout {
                         });
                     }
                 })
+                .usePlugin(new AbstractMarkwonPlugin() {
+                    @Override
+                    public void configureConfiguration(@NonNull MarkwonConfiguration.Builder builder) {
+                        LinkResolverDef fallback = new LinkResolverDef();
+                        builder.linkResolver((view, link) -> {
+                            if (link.startsWith("mermaid:")) {
+                                MermaidViewer.show(activity, link.substring("mermaid:".length()), isNightMode);
+                            } else {
+                                fallback.resolve(view, link);
+                            }
+                        });
+                    }
+                })
                 .usePlugin(GlideImagesPlugin.create(new GlideImagesPlugin.GlideStore() {
                     @NonNull
                     @Override
                     public RequestBuilder<Drawable> load(@NonNull AsyncDrawable drawable) {
+                        String destination = drawable.getDestination();
+                        if (destination.startsWith("file:") && destination.contains("/mermaid/")) {
+                            // Niente RoundedCorners: creerebbe una seconda bitmap
+                            return Glide.with(activity)
+                                    .load(destination)
+                                    .diskCacheStrategy(DiskCacheStrategy.NONE);
+                        }
                         RequestOptions requestOptions = new RequestOptions()
                                 .transform(new RoundedCorners((int) (16.0f * getResources().getDisplayMetrics().density)));
                         return Glide.with(activity)
@@ -290,13 +313,14 @@ public class NoteReaderView extends LinearLayout {
 
         String normalizedMarkdown = LatexPreprocessor.normalizeInlineMath(loadedNote.getMarkdown());
         String greekFix = LatexPreprocessor.preprocess(normalizedMarkdown);
-        MermaidRenderer.renderDiagrams(activity, greekFix, isNightMode, processedMarkdown -> {
+        MermaidRenderer.renderDiagrams(activity, greekFix, isNightMode, (processedMarkdown, complete) -> {
             if (!activity.isFinishing() && !activity.isDestroyed()) {
                 markdownContainer.setMinimumHeight(0);
                 markdownRenderingProgressView.setVisibility(View.GONE);
                 markdownView.setVisibility(View.VISIBLE);
                 markwon.setMarkdown(markdownView, processedMarkdown);
-                if (onMarkdownReady != null) {
+                // Come prima: eseguito quando la nota è completa
+                if (complete && onMarkdownReady != null) {
                     onMarkdownReady.run();
                 }
             }

@@ -336,4 +336,5 @@
     <string name="sort_worst">Lowest rated</string>
     <string name="sort_popular">Most rated</string>
     <string name="sort_title">Title (A-Z)</string>
+    <string name="loading_mermaid">Loading Mermaid diagram</string>
 </resources>

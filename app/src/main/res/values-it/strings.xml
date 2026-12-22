@@ -316,4 +316,5 @@
     <string name="sort_worst">Voto peggiore</string>
     <string name="sort_popular">Più votate</string>
     <string name="sort_title">Titolo (A-Z)</string>
+    <string name="loading_mermaid">Caricamento diagramma Mermaid</string>
 </resources>

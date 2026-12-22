@@ -46,6 +46,82 @@
     });
   }
 
+  // Ruota le tinte (spazio OKLCH: la luminosità percepita non cambia, il contrasto resta)
+  const MERMAID_HUE = 295; // tinta del viola/blu del tema predefinito
+
+  function toLch(r, g, b) {
+    const [R, G, B] = [r, g, b].map(v => {
+      v /= 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+    const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+    const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+    const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+    const a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+    const bb = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+    return [L, Math.hypot(a, bb), Math.atan2(bb, a) * 180 / Math.PI];
+  }
+
+  function toRgb(L, C, h) {
+    const a = C * Math.cos(h * Math.PI / 180), b = C * Math.sin(h * Math.PI / 180);
+    const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
+    const m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
+    const s = Math.pow(L - 0.0894841775 * a - 1.2914855480 * b, 3);
+    return [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+    ].map(v => {
+      v = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+      return Math.round(Math.min(1, Math.max(0, v)) * 255);
+    });
+  }
+
+  function tintSvg(svgEl, primaryHex) {
+    const ctx = document.createElement('canvas').getContext('2d');
+    // Il canvas normalizza qualsiasi colore CSS in #rrggbb oppure rgba(...)
+    const parse = css => {
+      ctx.fillStyle = '#000';
+      ctx.fillStyle = css;
+      const v = ctx.fillStyle;
+      if (v[0] === '#') {
+        return [1, 3, 5].map(i => parseInt(v.substr(i, 2), 16)).concat(1);
+      }
+      return v.match(/[\d.]+/g).map(Number);
+    };
+
+    const [, primaryChroma, primaryHue] = toLch(...parse(primaryHex).slice(0, 3));
+    if (primaryChroma < 0.02) return; // primario grigio: niente tinta
+    const delta = primaryHue - MERMAID_HUE;
+
+    const tint = css => {
+      const [r, g, b, alpha] = parse(css);
+      let [L, C, h] = toLch(r, g, b);
+      if (C >= 0.02) {
+        h += delta;
+      } else if (L > 0.15 && L < 0.97) {
+        C = 0.02; // grigi (soprattutto nel tema scuro): leggera velatura
+        h = primaryHue;
+      } else {
+        return css; // bianco e nero restano invariati
+      }
+      return `rgba(${toRgb(L, C, h).join(',')},${alpha})`;
+    };
+
+    const pattern = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})\b|(?:rgb|hsl)a?\([^)]*\)/gi;
+    const apply = text => text.replace(pattern, tint);
+
+    // Solo stili e attributi colore: il testo delle etichette non va toccato
+    svgEl.querySelectorAll('style').forEach(el => el.textContent = apply(el.textContent));
+    [svgEl, ...svgEl.querySelectorAll('*')].forEach(el => {
+      ['fill', 'stroke', 'stop-color', 'style'].forEach(name => {
+        const value = el.getAttribute(name);
+        if (value) el.setAttribute(name, apply(value));
+      });
+    });
+  }
+
   function svgToDataUrl(svgString) {
     const utf8Bytes = new TextEncoder().encode(svgString);
     let binary = '';
@@ -56,7 +132,12 @@
     return 'data:image/svg+xml;base64,' + btoa(binary);
   }
 
-  function renderMermaid(id, b64Code, themeName, scale) {
+  function renderMermaid(id, b64Code, themeName, maxWidth, maxScale, maxPixels, primaryHex) {
+    const container = document.getElementById('container');
+    const fail = e => {
+      container.innerHTML = '';
+      AndroidBridge.onError(id, (e && e.message) || String(e));
+    };
     try {
       const bytes = Uint8Array.from(atob(b64Code), c => c.charCodeAt(0));
       const code = new TextDecoder().decode(bytes);
@@ -73,50 +154,53 @@
       });
 
       mermaid.render('svg_' + id, code).then(({ svg }) => {
-        const container = document.getElementById('container');
         container.innerHTML = svg;
         const svgEl = container.querySelector('svg');
 
         const vb = svgEl.viewBox && svgEl.viewBox.baseVal;
         const bbox = svgEl.getBBox();
-        const width = (vb && vb.width > 0) ? vb.width : Math.max(bbox.width + 24, 900);
-        const height = (vb && vb.height > 0) ? vb.height : (bbox.height + 24);
+        const width = (vb && vb.width > 0) ? vb.width : bbox.width + 24;
+        const height = (vb && vb.height > 0) ? vb.height : bbox.height + 24;
+        if (!(vb && vb.width > 0)) {
+          svgEl.setAttribute('viewBox', `${bbox.x - 12} ${bbox.y - 12} ${width} ${height}`);
+        }
+
+        // Mai più grande dello schermo, del budget di pixel o del limite di texture
+        const scale = Math.min(maxScale, maxWidth / width, 4096 / height,
+                               Math.sqrt(maxPixels / (width * height)));
+        const outW = Math.max(1, Math.floor(width * scale));
+        const outH = Math.max(1, Math.floor(height * scale));
 
         svgEl.style.maxWidth = 'none';
-        svgEl.setAttribute('width', width);
-        svgEl.setAttribute('height', height);
+        svgEl.setAttribute('width', outW);
+        svgEl.setAttribute('height', outH);
         svgEl.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
 
+        tintSvg(svgEl, primaryHex);
         sanitizeSvgForCanvas(svgEl);
-
         const svgData = new XMLSerializer().serializeToString(svgEl);
-        const dataUrl = svgToDataUrl(svgData);
 
         const img = new Image();
         img.onload = function () {
           try {
             const canvas = document.createElement('canvas');
-            canvas.width = Math.ceil(width * scale);
-            canvas.height = Math.ceil(height * scale);
-            const ctx = canvas.getContext('2d');
-            ctx.scale(scale, scale);
-            ctx.drawImage(img, 0, 0, width, height);
-
-            const pngBase64 = canvas.toDataURL('image/png').split(',')[1];
-            AndroidBridge.onRendered(id, pngBase64);
+            canvas.width = outW;
+            canvas.height = outH;
+            canvas.getContext('2d').drawImage(img, 0, 0, outW, outH);
+            const png = canvas.toDataURL('image/png').split(',')[1];
+            // Libera subito la memoria della WebView
+            canvas.width = canvas.height = 0;
+            container.innerHTML = '';
+            AndroidBridge.onRendered(id, png, svgData);
           } catch (err) {
-            AndroidBridge.onError(id, err.message || String(err));
+            fail(err);
           }
         };
-        img.onerror = function () {
-          AndroidBridge.onError(id, 'SVG to Image error');
-        };
-        img.src = dataUrl;
-      }).catch(err => {
-        AndroidBridge.onError(id, err.message || String(err));
-      });
+        img.onerror = () => fail('SVG to Image error');
+        img.src = svgToDataUrl(svgData);
+      }).catch(fail);
     } catch (e) {
-      AndroidBridge.onError(id, e.message || String(e));
+      fail(e);
     }
   }
 </script>

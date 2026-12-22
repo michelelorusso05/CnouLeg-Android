@@ -6,17 +6,21 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
+import android.util.DisplayMetrics;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
-import android.webkit.WebSettings;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import androidx.annotation.NonNull;
 
+import com.google.android.material.color.MaterialColors;
+
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -27,165 +31,249 @@ import java.util.regex.Pattern;
 public class MermaidRenderer {
 
     public interface Callback {
-        void onMarkdownReady(@NonNull String processedMarkdown);
+        /** Chiamato con complete=false (segnaposto) e poi con complete=true. */
+        void onMarkdownReady(@NonNull String processedMarkdown, boolean complete);
     }
 
     private static final Pattern MERMAID_PATTERN =
             Pattern.compile("(?m)^```mermaid\\s*\\R([\\s\\S]*?)^```\\s*$");
 
-    private static class PendingBlock {
-        final String fullMatch;
-        final String code;
-        final File targetFile;
+    private static final int MAX_PIXELS_PER_DIAGRAM = 2_500_000; // ~10 MB in ARGB_8888
+    private static final int MIN_PIXELS_PER_DIAGRAM = 250_000;
+    private static final long TIMEOUT_MS = 20_000;
 
-        PendingBlock(String fullMatch, String code, File targetFile) {
-            this.fullMatch = fullMatch;
-            this.code = code;
-            this.targetFile = targetFile;
+    private static class Block {
+        int start, end;
+        String code, hash;
+        File png, svg;
+
+        boolean isCached() {
+            return png.length() > 0 && svg.length() > 0;
         }
     }
 
-    public static void renderDiagrams(
+    public static File cacheDir(@NonNull Context context) {
+        File dir = new File(context.getCacheDir(), "mermaid");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        return dir;
+    }
+
+    /** Budget di pixel per diagramma: in totale al massimo circa 1/8 dell'heap. */
+    private static int pixelBudget(int diagramCount) {
+        long total = Runtime.getRuntime().maxMemory() / 8 / 4;
+        long each = total / Math.max(1, diagramCount);
+        return (int) Math.max(MIN_PIXELS_PER_DIAGRAM, Math.min(MAX_PIXELS_PER_DIAGRAM, each));
+    }
+
+    /** Colore primario del tema (dynamic color incluso): serve il Context dell'Activity. */
+    private static String primaryHex(Context context) {
+        int color = MaterialColors.getColor(
+                context, androidx.appcompat.R.attr.colorPrimary, 0xFF9370DB);
+        return String.format("#%06X", color & 0xFFFFFF);
+    }
+
+    private static List<Block> parse(Context context, String markdown, boolean night) {
+        List<Block> blocks = new ArrayList<>();
+        Matcher m = MERMAID_PATTERN.matcher(markdown);
+        while (m.find()) {
+            Block b = new Block();
+            b.start = m.start();
+            b.end = m.end();
+            b.code = m.group(1) != null ? m.group(1).trim() : "";
+            blocks.add(b);
+        }
+        int width = context.getResources().getDisplayMetrics().widthPixels;
+        int budget = pixelBudget(blocks.size());
+        File dir = cacheDir(context);
+        for (Block b : blocks) {
+            b.hash = sha256("v4:" + primaryHex(context) + ":" + night + ":" + width + ":" + budget + ":" + b.code);
+            b.png = new File(dir, b.hash + ".png");
+            b.svg = new File(dir, b.hash + ".svg");
+        }
+        return blocks;
+    }
+
+    private static String compose(String markdown, List<Block> blocks, boolean pending) {
+        StringBuilder out = new StringBuilder();
+        int last = 0;
+        for (Block b : blocks) {
+            out.append(markdown, last, b.start);
+            if (b.isCached()) {
+                out.append("[![Mermaid Diagram](").append(b.png.toURI())
+                        .append(")](mermaid:").append(b.hash).append(")");
+            } else if (pending) {
+                out.append("*Generazione diagramma…*");
+            } else {
+                out.append(markdown, b.start, b.end); // errore: resta il codice originale
+            }
+            last = b.end;
+        }
+        out.append(markdown.substring(last));
+        return out.toString();
+    }
+
+    /** Restituisce un Runnable che annulla il rendering (da usare sul main thread). */
+    @NonNull
+    public static Runnable renderDiagrams(
             @NonNull Activity activity,
             @NonNull String markdown,
             boolean isNightMode,
             @NonNull Callback callback
     ) {
-        Matcher matcher = MERMAID_PATTERN.matcher(markdown);
-        if (!matcher.find()) {
-            // Nessun blocco mermaid: esce subito senza creare WebView
-            callback.onMarkdownReady(markdown);
-            return;
+        List<Block> blocks = parse(activity, markdown, isNightMode);
+        List<Block> queue = new ArrayList<>();
+        for (Block b : blocks) {
+            if (!b.isCached()) queue.add(b);
+        }
+        if (queue.isEmpty()) {
+            callback.onMarkdownReady(compose(markdown, blocks, false), true);
+            return () -> {};
         }
 
-        String theme = isNightMode ? "dark" : "default";
-        File cacheDir = new File(activity.getCacheDir(), "mermaid");
-        if (!cacheDir.exists()) {
-            //noinspection ResultOfMethodCallIgnored
-            cacheDir.mkdirs();
-        }
+        // Il testo è leggibile subito, senza aspettare i diagrammi
+        callback.onMarkdownReady(compose(markdown, blocks, true), false);
 
-        matcher.reset();
-        String workingMarkdown = markdown;
-        List<PendingBlock> toRender = new ArrayList<>();
-
-        while (matcher.find()) {
-            String fullMatch = matcher.group(0);
-            String code = matcher.group(1) != null ? matcher.group(1).trim() : "";
-            String hash = sha256("v2:" + theme + ":" + code);
-            File pngFile = new File(cacheDir, hash + ".png");
-
-            if (pngFile.exists() && pngFile.length() > 0) {
-                workingMarkdown = workingMarkdown.replace(
-                        fullMatch,
-                        "![Mermaid Diagram](" + pngFile.toURI() + ")"
-                );
-            } else {
-                toRender.add(new PendingBlock(fullMatch, code, pngFile));
-            }
-        }
-
-        if (toRender.isEmpty()) {
-            // Tutti i diagrammi erano già in cache su disco
-            callback.onMarkdownReady(workingMarkdown);
-            return;
-        }
-
-        renderQueueOffscreen(activity, workingMarkdown, toRender, theme, callback);
+        Job job = new Job(activity, queue, isNightMode, pixelBudget(blocks.size()),
+                () -> callback.onMarkdownReady(compose(markdown, blocks, false), true));
+        job.start();
+        return job::release;
     }
 
-    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
-    private static void renderQueueOffscreen(
-            @NonNull Activity activity,
-            @NonNull String initialMarkdown,
-            @NonNull List<PendingBlock> queue,
-            @NonNull String theme,
-            @NonNull Callback callback
-    ) {
-        Handler mainHandler = new Handler(Looper.getMainLooper());
-        ViewGroup rootView = activity.findViewById(android.R.id.content);
+    private static class Job {
+        private final Handler handler = new Handler(Looper.getMainLooper());
+        private final Activity activity;
+        private final List<Block> queue;
+        private final boolean night;
+        private final Runnable onDone;
+        private final Runnable timeout = () -> advance(-1);
+        private WebView webView;
+        private final int budget;
+        private int index = 0;
+        private int requestId = 0;
+        private boolean pageLoaded = false;
 
-        WebView webView = new WebView(activity);
-        webView.setVisibility(View.INVISIBLE);
-        WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setAllowFileAccess(true);
+        Job(Activity activity, List<Block> queue, boolean night, int budget, Runnable onDone) {
+            this.budget = budget;
+            this.activity = activity;
+            this.queue = queue;
+            this.night = night;
+            this.onDone = onDone;
+        }
 
-        // Aggiunge temporaneamente 1x1px al layout per garantire l'esecuzione grafica
-        rootView.addView(webView, new ViewGroup.LayoutParams(900, 1));
-
-        final String[] resultMarkdown = {initialMarkdown};
-        final int[] currentIndex = {0};
-        final float scale = Math.max(2.0f, activity.getResources().getDisplayMetrics().density);
-
-        Runnable processNext = () -> {
-            if (activity.isFinishing() || activity.isDestroyed()) {
-                if (webView.getParent() != null) {
-                    rootView.removeView(webView);
-                }
-                webView.destroy();
-                return;
-            }
-
-            if (currentIndex[0] >= queue.size()) {
-                rootView.removeView(webView);
-                webView.destroy();
-                callback.onMarkdownReady(resultMarkdown[0]);
-                return;
-            }
-
-            PendingBlock item = queue.get(currentIndex[0]);
-            String b64 = Base64.encodeToString(
-                    item.code.getBytes(StandardCharsets.UTF_8),
-                    Base64.NO_WRAP
-            );
-            String js = "renderMermaid(" + currentIndex[0] + ", '" + b64 + "', '" + theme + "', " + scale + ");";
-            webView.evaluateJavascript(js, null);
-        };
-
-        webView.addJavascriptInterface(new Object() {
-            @JavascriptInterface
-            public void onRendered(int index, String pngBase64) {
-                PendingBlock item = queue.get(index);
-                try {
-                    byte[] bytes = Base64.decode(pngBase64, Base64.DEFAULT);
-                    try (FileOutputStream fos = new FileOutputStream(item.targetFile)) {
-                        fos.write(bytes);
+        @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+        void start() {
+            webView = new WebView(activity);
+            webView.setVisibility(View.INVISIBLE);
+            webView.getSettings().setJavaScriptEnabled(true);
+            webView.getSettings().setAllowFileAccess(true);
+            webView.addJavascriptInterface(this, "AndroidBridge");
+            webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    if (!pageLoaded) {
+                        pageLoaded = true;
+                        renderNext();
                     }
-                    resultMarkdown[0] = resultMarkdown[0].replace(
-                            item.fullMatch,
-                            "![Mermaid Diagram](" + item.targetFile.toURI() + ")"
-                    );
-                } catch (Exception ignored) {
                 }
-                currentIndex[0]++;
-                mainHandler.post(processNext);
-            }
 
-            @JavascriptInterface
-            public void onError(int index, String error) {
-                // In caso di sintassi Mermaid errata, lascia il blocco originale invariato
-                currentIndex[0]++;
-                mainHandler.post(processNext);
-            }
-        }, "AndroidBridge");
+                @Override
+                public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                    finish(); // evita che il crash della WebView chiuda l'app
+                    return true;
+                }
+            });
+            ViewGroup root = activity.findViewById(android.R.id.content);
+            root.addView(webView, new ViewGroup.LayoutParams(900, 1));
+            handler.postDelayed(timeout, TIMEOUT_MS);
+            webView.loadUrl("file:///android_asset/mermaid_renderer.html");
+        }
 
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                mainHandler.post(processNext);
+        private void renderNext() {
+            handler.removeCallbacks(timeout);
+            if (webView == null) return;
+            if (activity.isFinishing() || activity.isDestroyed()) {
+                release();
+                return;
             }
-        });
+            if (index >= queue.size()) {
+                finish();
+                return;
+            }
+            Block b = queue.get(index);
+            if (b.isCached()) { // blocco duplicato, già generato
+                index++;
+                renderNext();
+                return;
+            }
+            DisplayMetrics dm = activity.getResources().getDisplayMetrics();
+            String b64 = Base64.encodeToString(
+                    b.code.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+            handler.postDelayed(timeout, TIMEOUT_MS);
+            webView.evaluateJavascript("renderMermaid(" + (++requestId) + ",'" + b64 + "','"
+                    + (night ? "dark" : "default") + "'," + dm.widthPixels + ","
+                    + dm.density + "," + budget + ",'" + primaryHex(activity) + "');", null);
+        }
 
-        webView.loadUrl("file:///android_asset/mermaid_renderer.html");
+        private void advance(int id) {
+            if (webView == null || (id != -1 && id != requestId)) return; // risposta vecchia
+            if (id == -1) requestId++; // timeout: ignora eventuali risposte tardive
+            index++;
+            renderNext();
+        }
+
+        // I metodi del bridge girano su un thread in background
+        @JavascriptInterface
+        public void onRendered(int id, String pngBase64, String svg) {
+            handler.post(() -> {
+                if (webView == null || id != requestId) return;
+                Block b = queue.get(index);
+                try {
+                    write(b.svg, svg.getBytes(StandardCharsets.UTF_8));
+                    write(b.png, Base64.decode(pngBase64, Base64.DEFAULT));
+                } catch (IOException | IllegalArgumentException e) {
+                    android.util.Log.e("MERMAID", "salvataggio fallito", e);
+                }
+                advance(id);
+            });
+        }
+
+        @JavascriptInterface
+        public void onError(int id, String error) {
+            handler.post(() -> {
+                android.util.Log.w("MERMAID", error);
+                advance(id);
+            });
+        }
+
+        private void finish() {
+            if (webView == null) return;
+            release();
+            if (!activity.isFinishing() && !activity.isDestroyed()) onDone.run();
+        }
+
+        void release() {
+            handler.removeCallbacksAndMessages(null);
+            if (webView == null) return;
+            if (webView.getParent() != null) ((ViewGroup) webView.getParent()).removeView(webView);
+            webView.destroy();
+            webView = null;
+        }
+    }
+
+    private static void write(File target, byte[] bytes) throws IOException {
+        File tmp = new File(target.getPath() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(bytes);
+        }
+        if (!tmp.renameTo(target)) throw new IOException("rename fallito: " + target);
     }
 
     private static String sha256(String input) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder();
-            for (byte b : hash) {
+            for (byte b : digest.digest(input.getBytes(StandardCharsets.UTF_8))) {
                 hex.append(String.format("%02x", b));
             }
             return hex.toString();
@@ -195,53 +283,14 @@ public class MermaidRenderer {
     }
 
     public static String applyCachedDiagrams(
-            @NonNull Context context,
-            @NonNull String markdown,
-            boolean isNightMode
-    ) {
-        Matcher matcher = MERMAID_PATTERN.matcher(markdown);
-        if (!matcher.find()) return markdown;
-
-        String theme = isNightMode ? "dark" : "default";
-        File cacheDir = new File(context.getCacheDir(), "mermaid");
-        matcher.reset();
-
-        String workingMarkdown = markdown;
-        while (matcher.find()) {
-            String fullMatch = matcher.group(0);
-            String code = matcher.group(1) != null ? matcher.group(1).trim() : "";
-            String hash = sha256("v2:" + theme + ":" + code);
-            File pngFile = new File(cacheDir, hash + ".png");
-
-            if (pngFile.exists() && pngFile.length() > 0) {
-                workingMarkdown = workingMarkdown.replace(
-                        fullMatch,
-                        "![Mermaid Diagram](" + pngFile.toURI() + ")"
-                );
-            }
-        }
-        return workingMarkdown;
+            @NonNull Context context, @NonNull String markdown, boolean isNightMode) {
+        return compose(markdown, parse(context, markdown, isNightMode), false);
     }
 
     public static boolean hasUncachedDiagrams(
-            @NonNull Context context,
-            @NonNull String markdown,
-            boolean isNightMode
-    ) {
-        Matcher matcher = MERMAID_PATTERN.matcher(markdown);
-        if (!matcher.find()) return false;
-
-        String theme = isNightMode ? "dark" : "default";
-        File cacheDir = new File(context.getCacheDir(), "mermaid");
-        matcher.reset();
-
-        while (matcher.find()) {
-            String code = matcher.group(1) != null ? matcher.group(1).trim() : "";
-            String hash = sha256("v2:" + theme + ":" + code);
-            File pngFile = new File(cacheDir, hash + ".png");
-            if (!pngFile.exists() || pngFile.length() == 0) {
-                return true;
-            }
+            @NonNull Context context, @NonNull String markdown, boolean isNightMode) {
+        for (Block b : parse(context, markdown, isNightMode)) {
+            if (!b.isCached()) return true;
         }
         return false;
     }
