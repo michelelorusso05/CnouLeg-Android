@@ -498,7 +498,7 @@ public class ActivityReader extends AppCompatActivity {
                         runOnUiThread(() -> {
                             if (isDestroyed()) return;
                             if (currentUserProfile.getProfilePicURL() != null && !currentUserProfile.getProfilePicURL().isEmpty()) {
-                                SharedUtils.loadProfilePic(ActivityReader.this, commentProfilePic, author != null ? author.getProfilePicURL() : null);
+                                SharedUtils.loadProfilePic(ActivityReader.this, commentProfilePic, currentUserProfile.getProfilePicURL());
                             } else {
                                 commentProfilePic.setImageResource(R.drawable.account_circle_24px);
                             }

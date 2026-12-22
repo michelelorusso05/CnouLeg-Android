@@ -181,7 +181,7 @@
     <string name="error_unrecognized_token">Server didn\'t recognize the JWT.</string>
     <string name="logout_successful">Logged out</string>
     <string name="form_role">Role</string>
-    <string name="form_school">School</string>
+    <string name="form_school">Institute</string>
     <string name="form_study_field">Field of study</string>
     <string name="form_save">Save</string>
     <string name="editor_title">Title</string>

@@ -10,10 +10,17 @@
     }
   </style>
   <script src="mermaid.min.js"></script>
+  <script src="mermaid-plugin-icons.js"></script>
+  <script src="material-icons.js"></script>
 </head>
 <body>
 <div id="container"></div>
 <script>
+  // Pacchetti di icone disponibili offline nei diagrammi
+  mermaid.registerIconPacks([{ name: 'material-icon-theme', icons: window.MATERIAL_ICONS }]);
+  // Mermaid 13 disegna le icone solo con il plugin registrato
+  const iconsReady = mermaid.registerPlugins([window.mermaidIconsPlugin]);
+
   function sanitizeSvgForCanvas(svgEl) {
     // Rimuove eventuali @import esterni negli stili SVG
     svgEl.querySelectorAll('style').forEach(styleEl => {
@@ -78,6 +85,12 @@
     });
   }
 
+  // Tracciati del pacchetto: riconoscono le icone anche negli altri tipi di diagramma
+  const iconPaths = new Set();
+  Object.values(window.MATERIAL_ICONS.icons).forEach(icon => {
+    for (const match of icon.body.matchAll(/ d="([^"]+)"/g)) iconPaths.add(match[1]);
+  });
+
   function tintSvg(svgEl, primaryHex) {
     const ctx = document.createElement('canvas').getContext('2d');
     // Il canvas normalizza qualsiasi colore CSS in #rrggbb oppure rgba(...)
@@ -115,6 +128,9 @@
     // Solo stili e attributi colore: il testo delle etichette non va toccato
     svgEl.querySelectorAll('style').forEach(el => el.textContent = apply(el.textContent));
     [svgEl, ...svgEl.querySelectorAll('*')].forEach(el => {
+      // Le icone mantengono i loro colori originali
+      if (el.closest('.treeView-node-icon') || iconPaths.has(el.getAttribute('d'))
+          || el.closest('svg') !== svgEl) return;
       ['fill', 'stroke', 'stop-color', 'style'].forEach(name => {
         const value = el.getAttribute(name);
         if (value) el.setAttribute(name, apply(value));
@@ -153,7 +169,7 @@
         gantt: { useMaxWidth: false }
       });
 
-      mermaid.render('svg_' + id, code).then(({ svg }) => {
+      iconsReady.then(() => mermaid.render('svg_' + id, code)).then(({ svg }) => {
         container.innerHTML = svg;
         const svgEl = container.querySelector('svg');
 
