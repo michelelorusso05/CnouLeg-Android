@@ -104,7 +104,7 @@
                 app:boxCornerRadiusTopEnd="24dp"
                 app:boxCornerRadiusTopStart="24dp"
                 app:counterEnabled="true"
-                app:counterMaxLength="300"
+                app:counterMaxLength="2000"
                 app:endIconDrawable="@drawable/send_24px"
                 app:endIconMode="custom">
 

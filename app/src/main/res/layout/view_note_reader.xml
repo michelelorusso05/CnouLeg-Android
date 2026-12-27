@@ -105,6 +105,7 @@
             android:layout_height="wrap_content"
             android:fontFamily="@font/varela"
             android:textColor="?attr/colorOnSurface"
+            android:textIsSelectable="true"
             android:visibility="gone" />
     </FrameLayout>
 

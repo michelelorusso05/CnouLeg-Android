@@ -543,23 +543,26 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentH
         deletingCommentIds.add(commentId);
         notifyItemChanged(currentPos, PAYLOAD_DELETE);
 
-        String srv = SharedUtils.GetServer(context);
-        // TODO: verificare su Swagger se l'ID va in query string (?comment_id= / ?id=),
-        // nel path (/api/comments/{id}) o nel corpo JSON della richiesta DELETE.
-        String url;
+        HashMap<String, String> requestBodyMap = new HashMap<>();
+        requestBodyMap.put("comment_id", commentId);
+
+        String json;
         try {
-            url = srv + "/api/comments/?comment_id=" + URLEncoder.encode(commentId, StandardCharsets.UTF_8.name());
-        } catch (IOException e) {
-            deletingCommentIds.remove(commentId);
-            notifyItemChanged(currentPos, PAYLOAD_DELETE);
-            showSnackbar(R.string.error_delete_comment);
-            return;
+            json = StaticData.getMapper().writeValueAsString(requestBodyMap);
+        } catch (JsonProcessingException e) {
+            throw new RuntimeException(e);
         }
+
+        RequestBody requestBody = RequestBody.create(json, MediaType.parse("application/json"));
+
+        String srv = SharedUtils.GetServer(context);
+        String url;
+        url = srv + "/api/comments/";
 
         Request request = new Request.Builder()
                 .url(url)
                 .header("authorization", "Bearer " + token)
-                .delete()
+                .delete(requestBody)
                 .build();
 
         StaticData.getClient().newCall(request).enqueue(new Callback() {
