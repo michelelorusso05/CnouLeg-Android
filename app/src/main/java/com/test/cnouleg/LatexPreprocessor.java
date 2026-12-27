@@ -24,6 +24,9 @@ public class LatexPreprocessor {
     private static final Pattern UNESCAPED_PIPE = Pattern.compile("(?<!\\\\)\\|");
     private static final Pattern PANDOC_MULTILINE_GROUPS = Pattern.compile("\\}\\s*\\R\\s*\\{");
 
+    // Uno o più marcatori di citazione/callout a inizio riga
+    private static final Pattern QUOTE_PREFIX = Pattern.compile("(?:[ \\t]{0,3}>[ \\t]?)+");
+
     static String fixOmega(String formula) {
         return formula
                 .replace("\\Omega", "\\text{\u2126}")
@@ -81,10 +84,17 @@ public class LatexPreprocessor {
                 String escapedPipes = UNESCAPED_PIPE.matcher(singleLine).replaceAll("\\\\|");
                 m.appendReplacement(sb, Matcher.quoteReplacement("$$" + escapedPipes + "$$"));
             } else if (isDoubleDollar && formula.contains("\n")) {
-                String formattedBlock = formatMultilineBlock(formula.trim());
-                String prefix = needsLeadingNewline(normalizedText, m.start()) ? "\n" : "";
-                String suffix = needsTrailingNewline(normalizedText, m.end()) ? "\n" : "";
-                m.appendReplacement(sb, Matcher.quoteReplacement(prefix + "$$\n" + formattedBlock + "\n$$" + suffix));
+                String quote = quotePrefix(normalizedText, m.start());
+                String block = "$$\n" + formatMultilineBlock(stripQuote(formula, quote).trim()) + "\n$$";
+                if (!quote.isEmpty()) {
+                    // Ogni riga deve restare dentro il callout
+                    block = block.replace("\n", "\n" + quote);
+                }
+                int contentStart = normalizedText.lastIndexOf('\n', m.start()) + 1 + quote.length();
+                String prefix = needsLeadingNewline(normalizedText.substring(contentStart, m.start()))
+                        ? "\n" + quote : "";
+                String suffix = needsTrailingNewline(normalizedText, m.end()) ? "\n" + quote : "";
+                m.appendReplacement(sb, Matcher.quoteReplacement(prefix + block + suffix));
             } else {
                 m.appendReplacement(sb, Matcher.quoteReplacement("$$" + formula + "$$"));
             }
@@ -224,12 +234,24 @@ public class LatexPreprocessor {
         return formula;
     }
 
-    private static boolean needsLeadingNewline(String text, int start) {
-        int i = start - 1;
-        while (i >= 0 && (text.charAt(i) == ' ' || text.charAt(i) == '\t')) {
-            i--;
-        }
-        return i >= 0 && text.charAt(i) != '\n';
+    /** Restituisce i marcatori "> " della riga in cui si apre la formula, o "". */
+    private static String quotePrefix(String text, int index) {
+        int lineStart = text.lastIndexOf('\n', index) + 1;
+        Matcher m = QUOTE_PREFIX.matcher(text).region(lineStart, index);
+        return m.lookingAt() ? m.group() : "";
+    }
+
+    /** Toglie i marcatori dalle righe della formula, senza superare la profondità del callout. */
+    private static String stripQuote(String formula, String quote) {
+        if (quote.isEmpty()) return formula;
+        long depth = quote.chars().filter(c -> c == '>').count();
+        return formula
+                .replaceAll("(?m)^(?:[ \\t]{0,3}>[ \\t]?){1," + depth + "}", "")
+                .replaceAll("\\n[ \\t]*(?=\\n)", "");
+    }
+
+    private static boolean needsLeadingNewline(String before) {
+        return !before.trim().isEmpty();
     }
 
     private static boolean needsTrailingNewline(String text, int end) {

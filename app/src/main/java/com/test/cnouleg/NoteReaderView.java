@@ -326,6 +326,9 @@ public class NoteReaderView extends LinearLayout {
             }
         });
 
+        markdownView.setTextIsSelectable(true);
+        markdownView.setMovementMethod(SelectableLinkMovementMethod.getInstance());
+
         ArrayList<Content> images = new ArrayList<>();
         ArrayList<Content> videos = new ArrayList<>();
         ArrayList<Content> documents = new ArrayList<>();
