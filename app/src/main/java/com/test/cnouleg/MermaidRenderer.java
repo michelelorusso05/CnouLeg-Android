@@ -37,7 +37,7 @@ public class MermaidRenderer {
     }
 
     private static final Pattern MERMAID_PATTERN =
-            Pattern.compile("(?m)^```mermaid\\s*\\R([\\s\\S]*?)^```\\s*$");
+            Pattern.compile("(?m)^```mermaid\\s*\\R([\\s\\S]*?)^```[ \\t]*$");
 
     private static final int MAX_PIXELS_PER_DIAGRAM = 2_500_000; // ~10 MB in ARGB_8888
     private static final int MIN_PIXELS_PER_DIAGRAM = 250_000;
